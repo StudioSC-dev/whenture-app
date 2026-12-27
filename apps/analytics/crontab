@@ -1,0 +1,2 @@
+# minute hour day month weekday command  (times use TZ=Asia/Manila)
+0 5 * * * python -m whenture_analytics nightly

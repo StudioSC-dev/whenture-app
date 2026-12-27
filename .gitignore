@@ -1,0 +1,15 @@
+node_modules
+dist
+!/packages/tokens/dist/
+.turbo
+coverage
+.env*
+!.env.example
+!.env.*.example
+.venv
+__pycache__
+*.pyc
+.DS_Store
+
+# API dev issuer key pair (pnpm --filter @whenture/api dev:keys)
+/apps/api/.dev/

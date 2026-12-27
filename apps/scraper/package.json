@@ -1,0 +1,33 @@
+{
+  "name": "@whenture/scraper",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "dev": "node --watch src/main.ts run",
+    "start": "node dist/main.js run",
+    "capture": "node src/main.ts capture",
+    "build": "tsdown",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "playwright": "1.65.1",
+    "postgres": "^3.4.9",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@whenture/adapters": "workspace:*",
+    "@whenture/config": "workspace:*",
+    "@whenture/db": "workspace:*",
+    "@whenture/ports": "workspace:*",
+    "tsdown": "^0.23.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

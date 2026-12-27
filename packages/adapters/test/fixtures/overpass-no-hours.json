@@ -1,0 +1,13 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API",
+  "elements": [
+    {
+      "type": "node",
+      "id": 1000000002,
+      "lat": 35.6812,
+      "lon": 139.7671,
+      "tags": { "name": "Tokyo Station", "name:en": "Tokyo Station", "railway": "station" }
+    }
+  ]
+}

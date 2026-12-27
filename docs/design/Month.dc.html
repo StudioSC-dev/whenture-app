@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Month View: April 2030</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+  body { margin: 0; background: var(--t-f6f4ee); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  button { font-family: inherit; }
+  a { color: var(--t-44433e); } a:hover { color: var(--t-141413); }
+  .iconBtn { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--t-e5e1d8); background: var(--t-ffffff); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .iconBtn:hover { background: var(--t-f0ece2); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--t-d9d4c8); background: var(--t-ffffff); font-size: 13px; font-weight: 600; color: var(--t-141413); cursor: pointer; }
+  .chip.on { background: var(--t-141413); border-color: var(--t-141413); color: var(--t-ffffff); }
+  .textBtn { border: none; background: none; padding: 0 4px; min-height: 36px; font-size: 13px; font-weight: 700; color: var(--t-141413); text-decoration: underline; cursor: pointer; }
+  .scorePill { display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+  .scorePill.good { background: var(--t-dcefe3); color: var(--t-1f5b3f); }
+  .tab { background: none; border: none; border-bottom: 3px solid transparent; padding: 10px 2px 10px; min-height: 44px; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 2px; }
+  .tab.active { border-bottom-color: var(--t-141413); }
+  .tabLabel { font-size: 15px; font-weight: 700; color: var(--t-55544f); }
+  .tab.active .tabLabel { color: var(--t-141413); }
+  .tabSub { font-size: 12px; color: var(--t-6b6a66); }
+  .legendDot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 6px; vertical-align: middle; }
+  .wd { text-align: center; font-size: 11px; font-weight: 700; color: var(--t-6b6a66); text-transform: uppercase; letter-spacing: 0.06em; }
+  .day { box-sizing: border-box; border: 1px solid transparent; border-radius: 10px; padding: 8px 8px 9px; min-height: 92px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; cursor: pointer; text-align: left; min-width: 0; }
+  .day:focus-visible { outline: 3px solid var(--t-141413); outline-offset: 2px; }
+  .day.good { background: var(--t-e3f1e8); }
+  .day.ok { background: var(--t-fbf0d6); }
+  .day.bad { background: var(--t-fae2db); }
+  .day.muted { background: var(--t-f1efe9); }
+  .day.muted .dayNum { color: var(--t-6b6a66); }
+  .day.firstDay { grid-column-start: 2; }
+  .day.inRange { border: 1px dashed var(--t-55544f); }
+  .day.rangeEnd { border: 1px solid var(--t-141413); box-shadow: 0 0 0 1px var(--t-141413) inset; }
+  .dayNum { font-size: 12px; font-weight: 600; color: var(--t-44433e); margin-bottom: 2px; }
+  .dayPrice { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+  .day.good .dayPrice { color: var(--t-1f5b3f); }
+  .day.ok .dayPrice { color: var(--t-7a5200); }
+  .day.bad .dayPrice { color: var(--t-9b3b27); }
+  .dayCheap { font-size: 11.5px; font-weight: 500; color: var(--t-44433e); }
+  .dayTag { margin-top: 3px; font-size: 10.5px; font-weight: 700; color: var(--t-44433e); background: rgba(255,255,255,0.75); padding: 1px 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .dayTag.end { background: var(--t-141413); color: var(--t-ffffff); }
+  .phaseBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; background: var(--t-f6f4ee); border-radius: 10px; padding: 8px 12px; margin-bottom: 14px; }
+  .phaseText { font-size: 13.5px; font-weight: 600; color: var(--t-141413); }
+  .line { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .lineLabel { font-size: 14px; font-weight: 600; }
+  .lineSub { font-size: 12.5px; color: var(--t-6b6a66); margin-top: 2px; }
+  .lineVal { font-size: 15px; font-weight: 700; white-space: nowrap; text-align: right; }
+  .lineCheap { font-size: 12.5px; font-weight: 500; color: var(--t-55544f); margin-top: 2px; text-align: right; }
+  .primary { display: flex; align-items: center; justify-content: center; min-height: 44px; border: none; border-radius: 12px; background: var(--t-141413); color: var(--t-ffffff); font-size: 14px; font-weight: 700; cursor: pointer; text-decoration: none; }
+  .primary:hover, a.primary:hover { background: var(--t-2c2c2a); color: var(--t-ffffff); }
+  .stepNum { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 700; flex-shrink: 0; }
+
+  /* Theme tokens: light by default, dark when the system asks for it or the user picks it */
+  .app { --t-141413: #141413; --t-1f5b3f: #1F5B3F; --t-2c2c2a: #2C2C2A; --t-2f6f52: #2F6F52; --t-44433e: #44433E; --t-55544f: #55544F; --t-6b6a66: #6B6A66; --t-7a5200: #7A5200; --t-8cc5a2: #8CC5A2; --t-9b3b27: #9B3B27; --t-d9d4c8: #D9D4C8; --t-dcefe3: #DCEFE3; --t-e3f1e8: #E3F1E8; --t-e59c88: #E59C88; --t-e5e1d8: #E5E1D8; --t-ebc870: #EBC870; --t-f0ece2: #F0ECE2; --t-f1efe9: #F1EFE9; --t-f6f4ee: #F6F4EE; --t-fae2db: #FAE2DB; --t-fbf0d6: #FBF0D6; --t-ffffff: #FFFFFF; }
+  @media (prefers-color-scheme: dark) {
+  .app:not(.light) { --t-141413: #F3F1EA; --t-1f5b3f: #9FD6B7; --t-2c2c2a: #D9D6CE; --t-2f6f52: #4E9A76; --t-44433e: #D6D2C8; --t-55544f: #C4C0B6; --t-6b6a66: #A9A59B; --t-7a5200: #F0C878; --t-9b3b27: #F0A08C; --t-d9d4c8: #4A4844; --t-dcefe3: #1F3A2D; --t-e3f1e8: #1E3328; --t-e5e1d8: #3A3936; --t-f0ece2: #2E2D2A; --t-f1efe9: #262624; --t-f6f4ee: #141413; --t-fae2db: #42261F; --t-fbf0d6: #3A3020; --t-ffffff: #1E1E1C; }
+  .app:not(.light) [stroke="#141413"] { stroke: #F3F1EA; } .app:not(.light) [fill="#141413"] { fill: #F3F1EA; }
+  .app:not(.light) .dayTag.end, .app.dark .dayTag.end { background: #F3F1EA; color: #141413; }
+  .app:not(.light) .dayTag { background: rgba(20,20,19,0.55); } .app:not(.light) [style*="rgba(255,255,255,0.85)"] { background: rgba(30,30,28,0.88) !important; } .app:not(.light) [style*="rgba(255,255,255,0.75)"] { background: rgba(30,30,28,0.8) !important; }
+  body:not(:has(.app.light)) { background: #141413; }
+  }
+  .app.dark { --t-141413: #F3F1EA; --t-1f5b3f: #9FD6B7; --t-2c2c2a: #D9D6CE; --t-2f6f52: #4E9A76; --t-44433e: #D6D2C8; --t-55544f: #C4C0B6; --t-6b6a66: #A9A59B; --t-7a5200: #F0C878; --t-9b3b27: #F0A08C; --t-d9d4c8: #4A4844; --t-dcefe3: #1F3A2D; --t-e3f1e8: #1E3328; --t-e5e1d8: #3A3936; --t-f0ece2: #2E2D2A; --t-f1efe9: #262624; --t-f6f4ee: #141413; --t-fae2db: #42261F; --t-fbf0d6: #3A3020; --t-ffffff: #1E1E1C; }
+  .app.dark [stroke="#141413"] { stroke: #F3F1EA; } .app.dark [fill="#141413"] { fill: #F3F1EA; }
+  .app.dark .dayTag { background: rgba(20,20,19,0.55); } .app.dark [style*="rgba(255,255,255,0.85)"] { background: rgba(30,30,28,0.88) !important; } .app.dark [style*="rgba(255,255,255,0.75)"] { background: rgba(30,30,28,0.8) !important; }
+  body { background: #F6F4EE; }
+  body:has(.app.dark) { background: #141413; }
+  @media (prefers-color-scheme: dark) { body:has(.app.light) { background: #F6F4EE; } }
+  .app { color-scheme: light; }
+  .app.dark { color-scheme: dark; }
+  .themeFab { position: fixed; right: 16px; bottom: 16px; z-index: 40; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--t-d9d4c8, #D9D4C8); background: var(--t-ffffff, #FFFFFF); color: var(--t-141413, #141413); font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(20,20,19,0.18); font-family: inherit; }
+</style>
+</helmet>
+
+<div class="app {{themeCls}}" style="max-width: 1100px; margin: 0 auto; padding: 28px 32px 64px; display: flex; flex-direction: column; gap: 20px; color: var(--t-141413);">
+  <button class="themeFab" onClick="{{cycleTheme}}" aria-label="{{themeAria}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>{{themeLabel}}</button>
+
+  <!-- Top row: back + month nav -->
+  <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+    <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
+      <a href="Main.dc.html" style="display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; text-decoration: none; min-height: 44px;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Year view
+      </a>
+      <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700;">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="#141413" stroke-width="1.6"/><path d="M15.3 8.7 L12.8 12.8 L9 15.3 L11.5 11.2 Z" fill="#D9735C"/></svg>
+        Whenture
+      </span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      <button class="iconBtn" aria-label="Previous month, March 2030">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 5l-7 7 7 7" stroke="#141413" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <span style="font-size: 14px; font-weight: 600; min-width: 112px; text-align: center;">April 2030</span>
+      <button class="iconBtn" aria-label="Next month, May 2030">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 5l7 7-7 7" stroke="#141413" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px;">
+    <div>
+      <div style="font-size: 13px; font-weight: 600; color: var(--t-6b6a66); margin-bottom: 4px;">Lisbon · Porto · Faro</div>
+      <h1 style="margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.01em;">April 2030</h1>
+      <div style="font-size: 14px; color: var(--t-6b6a66); margin-top: 6px;">Open-jaw: Dublin → Lisbon, Faro → Dublin</div>
+    </div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <button class="chip">2 adults</button>
+      <button class="chip">Economy</button>
+    </div>
+  </div>
+
+  <!-- Why this month -->
+  <div style="display: flex; flex-wrap: wrap; gap: 12px 14px; align-items: flex-start; background: var(--t-ffffff); border: 1px solid var(--t-e5e1d8); border-radius: 14px; padding: 14px 18px;">
+    <span class="scorePill good">Good time to go</span>
+    <p style="margin: 0; font-size: 14px; color: var(--t-44433e); line-height: 1.45; flex: 1 1 320px;">Mild and dry, and it's your planned window. Watch the spring fair bump (Apr 6): fares and hotels climb from about Apr 3 to 14, then ease through month-end.</p>
+  </div>
+
+  <!-- Tabs + pinned filter -->
+  <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 16px; border-bottom: 1px solid var(--t-e5e1d8);">
+    <div role="tablist" aria-label="Price view" style="display: flex; gap: 28px;">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+        <button role="tab" aria-selected="{{t.selected}}" class="tab {{t.cls}}" onClick="{{t.pick}}">
+          <span class="tabLabel">{{t.label}}</span>
+          <span class="tabSub">{{t.sub}}</span>
+        </button>
+      </sc-for>
+    </div>
+    <div style="padding-bottom: 10px;">
+      <button class="chip {{pinCls}}" aria-pressed="{{pinned}}" onClick="{{togglePin}}">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4-1-6zM12 13v8" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+        Pinned only
+      </button>
+    </div>
+  </div>
+  <div style="font-size: 13px; color: var(--t-6b6a66); margin-top: -8px;">{{modeNote}}</div>
+
+  <!-- Calendar + breakdown -->
+  <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start;">
+
+    <div style="flex: 999 1 560px; min-width: 0; background: var(--t-ffffff); border: 1px solid var(--t-e5e1d8); border-radius: 16px; padding: 18px;">
+
+      <div class="phaseBar">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span class="stepNum" style="{{stepStyle}}">{{stepNum}}</span>
+          <span class="phaseText">{{phaseText}}</span>
+        </div>
+        <sc-if value="{{canClear}}" hint-placeholder-val="{{true}}">
+          <button class="textBtn" onClick="{{clearDates}}">Clear dates</button>
+        </sc-if>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-bottom: 14px; font-size: 12.5px; color: var(--t-44433e);">
+        <div style="display: flex; gap: 14px; flex-wrap: wrap; align-items: center;">
+          <span><span class="legendDot" style="background: var(--t-8cc5a2);"></span>Cheaper</span>
+          <span><span class="legendDot" style="background: var(--t-ebc870);"></span>Typical</span>
+          <span><span class="legendDot" style="background: var(--t-e59c88);"></span>Pricier</span>
+          <span style="color: var(--t-55544f);"><strong style="color: var(--t-141413);">Bold</strong> {{leadLabel}} · grey: cheapest possible</span>
+        </div>
+        <div style="color: var(--t-55544f); font-weight: 600;">{{statLine}}</div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px;">
+        <sc-for list="{{weekdays}}" as="w" hint-placeholder-count="7">
+          <div class="wd">{{w.label}}</div>
+        </sc-for>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px;">
+        <sc-for list="{{cells}}" as="c" hint-placeholder-count="28">
+          <button class="day {{c.cls}}" onClick="{{c.pick}}" aria-label="{{c.aria}}" aria-pressed="{{c.pressed}}">
+            <span class="dayNum">{{c.num}}</span>
+            <span class="dayPrice">{{c.price}}</span>
+            <span class="dayCheap">{{c.cheap}}</span>
+            <sc-if value="{{c.hasTag}}" hint-placeholder-val="{{false}}">
+              <span class="dayTag {{c.tagCls}}">{{c.tag}}</span>
+            </sc-if>
+          </button>
+        </sc-for>
+      </div>
+      <div style="font-size: 12px; color: var(--t-55544f); margin-top: 12px;">{{priceBasis}}</div>
+    </div>
+
+    <div style="flex: 1 1 300px; min-width: 0; background: var(--t-ffffff); border: 1px solid var(--t-e5e1d8); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 14px;">
+
+      <sc-if value="{{isDone}}" hint-placeholder-val="{{true}}">
+        <div style="display: flex; flex-direction: column; gap: 14px;">
+          <div>
+            <div style="font-size: 12px; font-weight: 700; color: var(--t-6b6a66); text-transform: uppercase; letter-spacing: 0.06em;">Your dates</div>
+            <div style="font-size: 18px; font-weight: 700; margin-top: 4px;">{{selRange}}</div>
+            <div style="font-size: 13px; color: var(--t-6b6a66); margin-top: 2px;">{{selNights}} · 2 adults · {{leadLabel}}</div>
+          </div>
+          <div class="line">
+            <div><div class="lineLabel">Flights, round trip</div><div class="lineSub">{{flightNote}}</div></div>
+            <div><div class="lineVal">{{selFlights}}</div><div class="lineCheap">{{selFlightsCheap}}</div></div>
+          </div>
+          <div class="line">
+            <div><div class="lineLabel">Hotels, {{selNights}}</div><div class="lineSub">{{hotelNote}}</div></div>
+            <div><div class="lineVal">{{selHotels}}</div><div class="lineCheap">{{selHotelsCheap}}</div></div>
+          </div>
+          <div style="height: 1px; background: var(--t-e5e1d8);"></div>
+          <div class="line">
+            <div class="lineLabel" style="font-size: 15px;">Estimated total</div>
+            <div><div class="lineVal" style="font-size: 20px;">{{selTotal}}</div><div class="lineCheap">{{selTotalCheap}}</div></div>
+          </div>
+          <div style="font-size: 13px; color: var(--t-44433e); background: var(--t-f6f4ee); border-radius: 10px; padding: 10px 12px; line-height: 1.45; display: flex; flex-direction: column; gap: 6px;">
+            <span>{{premiumLine}}</span>
+            <span>{{compareLine}}</span>
+          </div>
+          <a class="primary" href="Plan.dc.html">Plan this trip</a>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{isPicking}}" hint-placeholder-val="{{false}}">
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <div style="font-size: 12px; font-weight: 700; color: var(--t-6b6a66); text-transform: uppercase; letter-spacing: 0.06em;">Your dates</div>
+          <div style="font-size: 18px; font-weight: 700;">{{pickTitle}}</div>
+          <div style="font-size: 13.5px; color: var(--t-44433e); line-height: 1.45;">{{pickBody}}</div>
+          <button class="primary" disabled="{{true}}" style="opacity: 0.35; cursor: not-allowed;">Plan this trip</button>
+        </div>
+      </sc-if>
+
+      <div style="font-size: 11.5px; color: var(--t-6b6a66);">Sample prices, for layout only.</div>
+    </div>
+
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":1180}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'total', pinned: false, phase: 'done', dep: 17, ret: 27, len: 10 };
+    this.dayShort = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    this.tags = { 6: 'Fair day', 11: 'PT holiday', 23: 'PT holiday' };
+    this.modeDefs = {
+      preferred: {
+        label: 'Preferred', f: 1, h: 1,
+        note: 'Bold prices: average of your preferred airlines (TAP, SAS, KLM nonstop) and 4★ hotels. Grey: cheapest possible, any airline, any rating.',
+        flightNote: 'Avg of TAP, SAS, KLM nonstop',
+        hotelNote: '4★ hotel average'
+      },
+      pinned: {
+        label: 'Pinned only', f: 1.09, h: 1.18,
+        note: 'Bold prices: only the flights and properties you have pinned for this trip. Grey: cheapest possible, any airline, any rating.',
+        flightNote: 'Your pinned TAP flights',
+        hotelNote: 'Your 3 pinned properties'
+      },
+      cheapest: { label: 'Cheapest', f: 0.68, h: 0.52 }
+    };
+  }
+
+  baseFlight(d) {
+    let p = 44000;
+    if (d >= 3 && d <= 13) p += 10000;
+    if (d >= 19 && d <= 22) p += 5000;
+    if (d >= 24) p -= 4000;
+    const w = d % 7;
+    if (w === 5 || w === 6 || w === 0) p += 3000;
+    p += ((d * 37) % 5) * 600;
+    return p;
+  }
+
+  baseHotel(n) {
+    let h = 11500;
+    if (n >= 5 && n <= 14) h += 3800;
+    if (n >= 20 && n <= 22) h += 2000;
+    if (n >= 24 && n <= 28) h -= 1200;
+    if (n > 28) h += 500 + (n - 28) * 150;
+    const w = n % 7;
+    if (w === 5 || w === 6) h += 1600;
+    h += ((n * 53) % 4) * 250;
+    return h;
+  }
+
+  r100(v) { return Math.round(v / 100) * 100; }
+
+  trip(a, b, mode) {
+    const m = this.modeDefs[mode];
+    const flights = this.r100((this.baseFlight(a) + this.baseFlight(b)) / 2 * m.f);
+    let stay = 0;
+    for (let n = a; n < b; n++) stay += this.r100(this.baseHotel(n) * m.h);
+    const nights = b - a;
+    return { flights: flights, stay: stay, nights: nights, total: flights + stay, avgNight: this.r100(stay / nights) };
+  }
+
+  pickVal(t, tab) { return tab === 'total' ? t.total : (tab === 'flights' ? t.flights : t.avgNight); }
+
+  k(v) {
+    if (v >= 100000) return '₱' + Math.round(v / 1000) + 'K';
+    const x = Math.round(v / 100) / 10;
+    return '₱' + (x % 1 === 0 ? x.toFixed(0) : x.toFixed(1)) + 'K';
+  }
+
+  full(v) { return '₱' + String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+  dateLabel(n) {
+    const mon = n <= 30 ? 'Apr' : 'May';
+    const day = n <= 30 ? n : n - 30;
+    return this.dayShort[n % 7] + ', ' + mon + ' ' + day;
+  }
+
+  nightsLabel(n) { return n + (n === 1 ? ' night' : ' nights'); }
+
+  renderValsBase() {
+    const st = this.state;
+    const tab = st.tab, phase = st.phase, dep = st.dep, ret = st.ret, L = st.len;
+    const lead = st.pinned ? 'pinned' : 'preferred';
+    const md = this.modeDefs[lead];
+    const perNight = tab === 'hotels' ? '/night' : '';
+
+    // One entry per date: which trip each date represents in the current phase
+    const days = [];
+    for (let d = 1; d <= 28; d++) {
+      const muted = phase === 'return' && d <= dep;
+      let t = null, tc = null;
+      if (!muted) {
+        const a = phase === 'return' ? dep : d;
+        const b = phase === 'return' ? d : d + L;
+        t = this.trip(a, b, lead);
+        tc = this.trip(a, b, 'cheapest');
+      }
+      days.push({ d: d, muted: muted, t: t, tc: tc });
+    }
+
+    const live = days.filter((x) => !x.muted);
+    const vals = live.map((x) => this.pickVal(x.t, tab));
+    const min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    const t1 = min + (max - min) / 3, t2 = min + 2 * (max - min) / 3;
+    const tierName = { good: 'cheaper', ok: 'typical', bad: 'pricier' };
+    const minDay = live[vals.indexOf(min)].d;
+
+    const cells = days.map((x) => {
+      const d = x.d;
+      const isEnd = (phase === 'done' && (d === dep || d === ret)) || (phase === 'return' && d === dep);
+      const inRange = phase === 'done' && d > dep && d < ret;
+      let tag = this.tags[d] || '', tagCls = '';
+      if (isEnd) { tag = d === dep ? 'Depart' : 'Return'; tagCls = 'end'; }
+      const pick = () => {
+        if (this.state.phase === 'return' && d > this.state.dep) {
+          this.setState({ phase: 'done', ret: d, len: d - this.state.dep });
+        } else {
+          this.setState({ phase: 'return', dep: d, ret: null });
+        }
+      };
+      if (x.muted) {
+        return {
+          num: d, price: '', cheap: '', tag: tag, tagCls: tagCls, hasTag: !!tag, pressed: isEnd,
+          cls: 'muted' + (d === 1 ? ' firstDay' : '') + (isEnd ? ' rangeEnd' : ''),
+          aria: this.dateLabel(d) + (isEnd ? ', departure' : ', before departure; choose to depart this day instead'),
+          pick: pick
+        };
+      }
+      const v = this.pickVal(x.t, tab), cv = this.pickVal(x.tc, tab);
+      const tier = v <= t1 ? 'good' : (v <= t2 ? 'ok' : 'bad');
+      const verb = phase === 'return' ? 'return' : 'depart';
+      return {
+        num: d,
+        price: this.k(v),
+        cheap: this.k(cv),
+        tag: tag, tagCls: tagCls, hasTag: !!tag,
+        pressed: isEnd,
+        cls: tier + (d === 1 ? ' firstDay' : '') + (isEnd ? ' rangeEnd' : '') + (inRange ? ' inRange' : ''),
+        aria: verb + ' ' + this.dateLabel(d) + ': ' + md.label + ' ' + this.full(v) + perNight + ', cheapest possible ' + this.full(cv) + perNight + ', ' + tierName[tier] + (tag && !isEnd ? ', ' + tag : '') + (isEnd ? ', selected ' + (d === dep ? 'departure' : 'return') : ''),
+        pick: pick
+      };
+    });
+
+    const tabDefs = [
+      { id: 'total', label: 'Trip total' },
+      { id: 'flights', label: 'Flights' },
+      { id: 'hotels', label: 'Hotels' }
+    ];
+    const tabs = tabDefs.map((tb) => {
+      const lo = Math.min.apply(null, live.map((x) => this.pickVal(x.t, tb.id)));
+      return {
+        label: tb.label,
+        sub: 'from ' + this.k(lo) + (tb.id === 'hotels' ? '/night' : ''),
+        cls: tb.id === tab ? 'active' : '',
+        selected: tb.id === tab,
+        pick: () => this.setState({ tab: tb.id })
+      };
+    });
+
+    const phaseCopy = {
+      depart: 'Pick a departure date. Each date assumes a ' + this.nightsLabel(L) + ' trip.',
+      return: 'Departing ' + this.dateLabel(dep) + '. Now pick a return date.',
+      done: this.dateLabel(dep) + ' → ' + this.dateLabel(ret) + ' · ' + this.nightsLabel(L) + '. Tap any date to start over.'
+    };
+    const basisCopy = phase === 'return'
+      ? { total: 'Each date: whole trip if you fly home that day.', flights: 'Each date: round trip for 2 if you fly home that day.', hotels: 'Each date: average nightly hotel rate if you fly home that day.' }
+      : { total: 'Each date: flights for 2 plus hotels, departing that day for ' + this.nightsLabel(L) + '.', flights: 'Each date: round trip for 2, departing that day, back ' + this.nightsLabel(L) + ' later.', hotels: 'Each date: average nightly hotel rate for a ' + this.nightsLabel(L) + ' stay starting that day.' };
+
+    const out = {
+      tabs: tabs,
+      pinned: st.pinned,
+      pinCls: st.pinned ? 'on' : '',
+      togglePin: () => this.setState({ pinned: !this.state.pinned }),
+      modeNote: md.note,
+      leadLabel: md.label.toLowerCase(),
+      weekdays: this.dayShort.map((label) => ({ label: label })),
+      cells: cells,
+      priceBasis: basisCopy[tab],
+      statLine: (phase === 'return' ? 'Cheapest return: Apr ' : 'Cheapest departure: Apr ') + minDay + ' · ' + this.k(min) + perNight,
+      phaseText: phaseCopy[phase],
+      stepNum: phase === 'depart' ? '1' : (phase === 'return' ? '2' : '✓'),
+      stepStyle: phase === 'done' ? 'background: var(--t-2f6f52); color: #FFFFFE;' : 'background: var(--t-141413); color: var(--t-ffffff);',
+      canClear: phase !== 'depart',
+      clearDates: () => this.setState({ phase: 'depart', dep: null, ret: null }),
+      isDone: phase === 'done',
+      isPicking: phase !== 'done',
+      pickTitle: phase === 'depart' ? 'Pick a departure date' : 'Departing ' + this.dateLabel(dep),
+      pickBody: phase === 'depart'
+        ? 'Prices on each date assume a ' + this.nightsLabel(L) + ' trip, the length of your last pick. Once you choose a departure, the calendar re-prices for every possible return day.'
+        : 'Each date now shows the whole trip if you fly home that day, so you can see what one more or one less night costs.'
+    };
+
+    if (phase === 'done') {
+      const s = this.trip(dep, ret, lead);
+      const c = this.trip(dep, ret, 'cheapest');
+      const totals = [];
+      for (let d = 1; d <= 28; d++) totals.push(this.trip(d, d + L, lead).total);
+      const tmin = Math.min.apply(null, totals);
+      const tminDay = totals.indexOf(tmin) + 1;
+      const diff = s.total - tmin;
+      out.selRange = this.dateLabel(dep) + ' → ' + this.dateLabel(ret);
+      out.selNights = this.nightsLabel(s.nights);
+      out.selFlights = this.full(s.flights);
+      out.selFlightsCheap = 'cheapest ' + this.full(c.flights);
+      out.selHotels = this.full(s.stay);
+      out.selHotelsCheap = 'cheapest ' + this.full(c.stay);
+      out.selTotal = this.full(s.total);
+      out.selTotalCheap = 'cheapest ' + this.full(c.total);
+      out.flightNote = md.flightNote;
+      out.hotelNote = md.hotelNote + ' · ' + this.k(s.avgNight) + '/night';
+      out.premiumLine = (st.pinned ? 'Your pinned picks cost ' : 'Flying your airlines and staying 4★ costs ') + this.full(s.total - c.total) + ' more than the cheapest possible for these dates.';
+      out.compareLine = diff === 0
+        ? 'This is the cheapest ' + this.nightsLabel(L) + ' trip this month.'
+        : this.full(diff) + ' more than this month’s cheapest ' + this.nightsLabel(L) + ' trip (departing Apr ' + tminDay + ').';
+    }
+    return out;
+  }
+  renderVals() {
+    const v = this.renderValsBase();
+    const t = (this.state && this.state.theme) || 'auto';
+    const next = { auto: 'dark', dark: 'light', light: 'auto' }[t];
+    const label = { auto: 'Theme: Auto', dark: 'Theme: Dark', light: 'Theme: Light' }[t];
+    return Object.assign(v, {
+      themeCls: t === 'auto' ? '' : t,
+      themeLabel: label,
+      themeAria: label + '. Tap to switch',
+      cycleTheme: () => this.setState({ theme: next })
+    });
+  }
+}
+</script>
+</body>
+</html>

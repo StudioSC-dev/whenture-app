@@ -1,0 +1,27 @@
+{
+  "name": "whenture",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "turbo run dev",
+    "check": "turbo run check",
+    "test": "turbo run test",
+    "lint": "biome check . && turbo run lint",
+    "format": "biome format --write .",
+    "contract:check": "bash scripts/contract-check.sh",
+    "db:migrate": "pnpm --filter @whenture/db db:migrate",
+    "db:roles": "pnpm --filter @whenture/db db:roles",
+    "db:seed": "pnpm --filter @whenture/db db:seed",
+    "db:seed-mock": "pnpm --filter @whenture/db db:seed-mock",
+    "db:reset": "pnpm --filter @whenture/db db:reset",
+    "db:dev-api": "pnpm --filter @whenture/db db:dev-api",
+    "prepare": "lefthook install"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.8",
+    "lefthook": "^2.2.2",
+    "turbo": "^2.11.11",
+    "typescript": "^7.0.2"
+  },
+  "packageManager": "pnpm@10.34.9"
+}

@@ -1,0 +1,3904 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Whenture API",
+    "version": "1.0.0"
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "BookingFileResponse": {
+        "type": "object",
+        "properties": {
+          "tripId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tripVersion": {
+            "type": "integer"
+          },
+          "file": {
+            "$ref": "#/components/schemas/BookingFile"
+          }
+        },
+        "required": ["tripId", "tripVersion", "file"]
+      },
+      "BookingFile": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string",
+            "minLength": 1,
+            "x-extensible-enum": ["application/pdf", "image/jpeg", "image/png"]
+          },
+          "sizeBytes": {
+            "type": "integer"
+          },
+          "addedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": ["id", "name", "contentType", "sizeBytes", "addedAt"]
+      },
+      "TripProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "default": "about:blank"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "x-extensible-enum": [
+              "unauthenticated",
+              "unknown_user",
+              "invalid_request",
+              "not_found",
+              "internal",
+              "forbidden",
+              "conflict",
+              "idempotency_key_required",
+              "idempotency_key_reused"
+            ]
+          }
+        },
+        "required": ["title", "status", "code"]
+      },
+      "BookingFileForm": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID version 7, made by the client"
+          },
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "A PDF, JPEG or PNG of 1 to 10,485,760 bytes"
+          }
+        },
+        "required": ["id", "file"]
+      },
+      "FlightLookupQueued": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["queued"]
+          }
+        },
+        "required": ["id", "status"]
+      },
+      "FlightLookupRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID version 7, made by the client"
+          },
+          "flightNumber": {
+            "type": "string",
+            "pattern": "^\\s*(?:[A-Za-z]\\s*[A-Za-z0-9]|[0-9]\\s*[A-Za-z]|[A-Za-z]\\s*[A-Za-z]\\s*[A-Za-z])\\s*[0-9](?:\\s*[0-9]){0,3}(?:\\s*[A-Za-z])?\\s*$",
+            "description": "Flight number, for example ZZ746, zz 746, 5J5054 or CPA906; spaces and case are ignored"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Calendar date as YYYY-MM-DD"
+          }
+        },
+        "required": ["id", "flightNumber", "date"]
+      },
+      "FlightLookupResult": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "minLength": 1,
+            "x-extensible-enum": ["queued", "running", "done", "failed"]
+          },
+          "legs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "departure": {
+                  "type": "object",
+                  "properties": {
+                    "airport": {
+                      "type": ["string", "null"],
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "airportName": {
+                      "type": ["string", "null"],
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "date": {
+                      "type": ["string", "null"],
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "Local date at the airport"
+                    },
+                    "time": {
+                      "type": ["string", "null"],
+                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                      "description": "Local time at the airport"
+                    },
+                    "tz": {
+                      "type": ["string", "null"],
+                      "maxLength": 64,
+                      "description": "The airport's zone as the source names it; a fallback only"
+                    },
+                    "terminal": {
+                      "type": ["string", "null"],
+                      "minLength": 1,
+                      "maxLength": 40
+                    }
+                  },
+                  "required": ["airport", "airportName", "date", "time", "tz", "terminal"]
+                },
+                "arrival": {
+                  "type": "object",
+                  "properties": {
+                    "airport": {
+                      "type": ["string", "null"],
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "airportName": {
+                      "type": ["string", "null"],
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "date": {
+                      "type": ["string", "null"],
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "Local date at the airport"
+                    },
+                    "time": {
+                      "type": ["string", "null"],
+                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                      "description": "Local time at the airport"
+                    },
+                    "tz": {
+                      "type": ["string", "null"],
+                      "maxLength": 64,
+                      "description": "The airport's zone as the source names it; a fallback only"
+                    },
+                    "terminal": {
+                      "type": ["string", "null"],
+                      "minLength": 1,
+                      "maxLength": 40
+                    }
+                  },
+                  "required": ["airport", "airportName", "date", "time", "tz", "terminal"]
+                }
+              },
+              "required": ["departure", "arrival"]
+            },
+            "maxItems": 4,
+            "description": "Present when status is done"
+          },
+          "attribution": {
+            "type": "string",
+            "description": "Present when status is done"
+          },
+          "attributionUrl": {
+            "type": ["string", "null"],
+            "format": "uri",
+            "pattern": "^https://",
+            "description": "Present when status is done: the address the attribution line links to, or null"
+          },
+          "busyToday": {
+            "type": "boolean",
+            "description": "Present when status is done or failed: many lookups were made in the last day"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "x-extensible-enum": ["not_found", "unavailable", "limit_reached", "bad_request"],
+            "description": "Present when status is failed"
+          }
+        },
+        "required": ["id", "status"],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "done"
+                }
+              }
+            },
+            "then": {
+              "required": ["legs", "attribution", "attributionUrl", "busyToday"]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "failed"
+                }
+              }
+            },
+            "then": {
+              "required": ["reason", "busyToday"]
+            }
+          }
+        ]
+      },
+      "YearResponse": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "description": "Calendar month as YYYY-MM"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+              "description": "Calendar month as YYYY-MM"
+            }
+          },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "country": {
+                  "type": "string"
+                },
+                "isLocal": {
+                  "type": "boolean"
+                },
+                "months": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "month": {
+                        "type": "string",
+                        "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                        "description": "Calendar month as YYYY-MM"
+                      },
+                      "score": {
+                        "type": ["string", "null"],
+                        "enum": ["good", "ok", "avoid", null]
+                      },
+                      "earlyEstimate": {
+                        "type": "boolean",
+                        "description": "True exactly when history_days < 60: the score rests on little price history"
+                      },
+                      "reasons": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": ["price", "season", "holiday", "weather"]
+                            }
+                          },
+                          "required": ["text", "kind"]
+                        }
+                      }
+                    },
+                    "required": ["month", "score", "earlyEstimate", "reasons"]
+                  }
+                }
+              },
+              "required": ["id", "name", "country", "isLocal", "months"]
+            }
+          }
+        },
+        "required": ["from", "months", "destinations"]
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "default": "about:blank"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": ["unauthenticated", "unknown_user", "invalid_request", "not_found", "internal"]
+          }
+        },
+        "required": ["title", "status", "code"]
+      },
+      "MonthResponse": {
+        "type": "object",
+        "properties": {
+          "destinationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "origin": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "month": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "description": "Calendar month as YYYY-MM"
+          },
+          "cabin": {
+            "type": "string",
+            "enum": ["economy", "premium_economy", "business", "first"]
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "Calendar date as YYYY-MM-DD"
+                },
+                "preferred": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "priceMinor": {
+                      "type": "integer",
+                      "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "nights": {
+                      "type": ["number", "null"]
+                    },
+                    "observedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": ["priceMinor", "currency", "nights", "observedAt"]
+                },
+                "cheapest": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "priceMinor": {
+                      "type": "integer",
+                      "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "nights": {
+                      "type": ["number", "null"]
+                    },
+                    "observedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": ["priceMinor", "currency", "nights", "observedAt"]
+                }
+              },
+              "required": ["date", "preferred", "cheapest"]
+            }
+          }
+        },
+        "required": ["destinationId", "origin", "month", "cabin", "days"]
+      },
+      "TripListResponse": {
+        "type": "object",
+        "properties": {
+          "trips": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "minLength": 1,
+                  "x-extensible-enum": ["idea", "planning", "booked", "active", "done", "archived"]
+                },
+                "startDate": {
+                  "type": ["string", "null"],
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "Calendar date as YYYY-MM-DD"
+                },
+                "endDate": {
+                  "type": ["string", "null"],
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "Calendar date as YYYY-MM-DD"
+                },
+                "homeCurrency": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{3}$"
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1,
+                  "x-extensible-enum": ["admin", "co_admin", "traveler", "viewer"]
+                },
+                "version": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "status",
+                "startDate",
+                "endDate",
+                "homeCurrency",
+                "role",
+                "version"
+              ]
+            }
+          },
+          "nextCursor": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          }
+        },
+        "required": ["trips", "nextCursor"]
+      },
+      "TripWriteResponse": {
+        "type": "object",
+        "properties": {
+          "tripId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tripVersion": {
+            "type": "integer"
+          }
+        },
+        "required": ["tripId", "tripVersion"]
+      },
+      "CreateTripRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID version 7, made by the client"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "startDate": {
+            "type": ["string", "null"],
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Calendar date as YYYY-MM-DD"
+          },
+          "endDate": {
+            "type": ["string", "null"],
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Calendar date as YYYY-MM-DD"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["idea", "planning", "booked", "active", "done", "archived"]
+          },
+          "homeCurrency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "paceOverride": {
+            "type": ["string", "null"],
+            "enum": ["easy", "usual", "packed", null]
+          },
+          "cities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "UUID version 7, made by the client"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "tz": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "IANA time zone, for example Asia/Tokyo"
+                },
+                "startDate": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "Calendar date as YYYY-MM-DD"
+                },
+                "endDate": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "Calendar date as YYYY-MM-DD"
+                }
+              },
+              "required": ["id", "name", "tz", "startDate", "endDate"]
+            },
+            "maxItems": 20
+          }
+        },
+        "required": ["id", "title"]
+      },
+      "ItineraryResponse": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "minLength": 1,
+                "x-extensible-enum": ["idea", "planning", "booked", "active", "done", "archived"]
+              },
+              "startDate": {
+                "type": ["string", "null"],
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "description": "Calendar date as YYYY-MM-DD"
+              },
+              "endDate": {
+                "type": ["string", "null"],
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "description": "Calendar date as YYYY-MM-DD"
+              },
+              "homeCurrency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              "paceOverride": {
+                "type": ["string", "null"],
+                "minLength": 1,
+                "x-extensible-enum": ["easy", "usual", "packed"]
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "x-extensible-enum": ["admin", "co_admin", "traveler", "viewer"]
+              },
+              "version": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "status",
+              "startDate",
+              "endDate",
+              "homeCurrency",
+              "paceOverride",
+              "role",
+              "version"
+            ]
+          },
+          "cities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "tz": {
+                  "type": "string"
+                },
+                "startDate": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "Calendar date as YYYY-MM-DD"
+                },
+                "endDate": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "Calendar date as YYYY-MM-DD"
+                }
+              },
+              "required": ["id", "name", "tz", "startDate", "endDate"]
+            }
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "Calendar date as YYYY-MM-DD"
+                },
+                "cityId": {
+                  "type": ["string", "null"],
+                  "format": "uuid"
+                },
+                "theme": {
+                  "type": ["string", "null"]
+                },
+                "notes": {
+                  "type": ["string", "null"]
+                },
+                "startLocal": {
+                  "type": ["string", "null"],
+                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                  "description": "Local time as HH:MM"
+                },
+                "paceOverride": {
+                  "type": ["string", "null"],
+                  "minLength": 1,
+                  "x-extensible-enum": ["easy", "usual", "packed"]
+                }
+              },
+              "required": ["date", "cityId", "theme", "notes", "startLocal", "paceOverride"]
+            }
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "date": {
+                  "type": ["string", "null"],
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "Calendar date as YYYY-MM-DD"
+                },
+                "sortKey": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1,
+                  "x-extensible-enum": [
+                    "flight",
+                    "stay",
+                    "food",
+                    "coffee",
+                    "activity",
+                    "run",
+                    "hike",
+                    "wellness",
+                    "shopping",
+                    "transit",
+                    "sight",
+                    "other"
+                  ]
+                },
+                "durationMin": {
+                  "type": "integer"
+                },
+                "fixedStartLocal": {
+                  "type": ["string", "null"],
+                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                  "description": "Local time as HH:MM"
+                },
+                "tz": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": ["string", "null"]
+                },
+                "bookingId": {
+                  "type": ["string", "null"],
+                  "format": "uuid"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "place": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "minLength": 1,
+                      "x-extensible-enum": ["saved", "custom"]
+                    },
+                    "placeId": {
+                      "type": ["string", "null"],
+                      "format": "uuid"
+                    },
+                    "providerRef": {
+                      "type": ["string", "null"]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": ["string", "null"],
+                      "minLength": 1,
+                      "x-extensible-enum": [
+                        "airport",
+                        "station",
+                        "hotel",
+                        "restaurant",
+                        "cafe",
+                        "bar",
+                        "park",
+                        "trail",
+                        "bathhouse",
+                        "shop",
+                        "sight",
+                        "area",
+                        "other"
+                      ]
+                    },
+                    "lat": {
+                      "type": ["number", "null"]
+                    },
+                    "lng": {
+                      "type": ["number", "null"]
+                    },
+                    "attribution": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "placeId",
+                    "providerRef",
+                    "name",
+                    "kind",
+                    "lat",
+                    "lng",
+                    "attribution"
+                  ]
+                },
+                "costInput": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "amountMinor": {
+                      "type": "integer",
+                      "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "basis": {
+                      "type": "string",
+                      "minLength": 1,
+                      "x-extensible-enum": ["per_person", "per_group", "per_room", "per_vehicle"]
+                    }
+                  },
+                  "required": ["amountMinor", "currency", "basis"]
+                },
+                "details": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "openingHours": {
+                      "type": ["string", "null"],
+                      "description": "Raw opening_hours text, not parsed"
+                    },
+                    "website": {
+                      "type": ["string", "null"]
+                    },
+                    "phone": {
+                      "type": ["string", "null"]
+                    },
+                    "providerRef": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "attribution": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "openingHours",
+                    "website",
+                    "phone",
+                    "providerRef",
+                    "source",
+                    "attribution"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "date",
+                "sortKey",
+                "title",
+                "kind",
+                "durationMin",
+                "fixedStartLocal",
+                "tz",
+                "note",
+                "bookingId",
+                "version",
+                "place",
+                "costInput",
+                "details"
+              ]
+            }
+          },
+          "legs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fromStopId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "toStopId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1,
+                  "x-extensible-enum": ["manual", "estimate"]
+                },
+                "mode": {
+                  "type": "string",
+                  "minLength": 1,
+                  "x-extensible-enum": [
+                    "walk",
+                    "train",
+                    "bus",
+                    "taxi",
+                    "car",
+                    "ferry",
+                    "flight",
+                    "airport_bus",
+                    "other"
+                  ]
+                },
+                "minutes": {
+                  "type": ["integer", "null"]
+                },
+                "meters": {
+                  "type": ["integer", "null"]
+                }
+              },
+              "required": ["fromStopId", "toStopId", "kind", "mode", "minutes", "meters"]
+            }
+          }
+        },
+        "required": ["trip", "cities", "days", "stops", "legs"]
+      },
+      "TripChangesRequest": {
+        "type": "object",
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["trip.update"]
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "startDate": {
+                      "type": ["string", "null"],
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "Calendar date as YYYY-MM-DD"
+                    },
+                    "endDate": {
+                      "type": ["string", "null"],
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "Calendar date as YYYY-MM-DD"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["idea", "planning", "booked", "active", "done", "archived"]
+                    },
+                    "homeCurrency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "paceOverride": {
+                      "type": ["string", "null"],
+                      "enum": ["easy", "usual", "packed", null]
+                    }
+                  },
+                  "required": ["type"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["trip.delete"]
+                    }
+                  },
+                  "required": ["type"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "UUID version 7, made by the client"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "tz": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "description": "IANA time zone, for example Asia/Tokyo"
+                    },
+                    "startDate": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "Calendar date as YYYY-MM-DD"
+                    },
+                    "endDate": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "Calendar date as YYYY-MM-DD"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": ["city.add"]
+                    }
+                  },
+                  "required": ["id", "name", "tz", "startDate", "endDate", "type"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["city.update"]
+                    },
+                    "cityId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "tz": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "description": "IANA time zone, for example Asia/Tokyo"
+                    },
+                    "startDate": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "Calendar date as YYYY-MM-DD"
+                    },
+                    "endDate": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "Calendar date as YYYY-MM-DD"
+                    }
+                  },
+                  "required": ["type", "cityId"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["city.remove"]
+                    },
+                    "cityId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["type", "cityId"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["day.set"]
+                    },
+                    "date": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "Calendar date as YYYY-MM-DD"
+                    },
+                    "theme": {
+                      "type": ["string", "null"],
+                      "maxLength": 4000
+                    },
+                    "notes": {
+                      "type": ["string", "null"],
+                      "maxLength": 4000
+                    },
+                    "startLocal": {
+                      "type": ["string", "null"],
+                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                      "description": "Local time as HH:MM"
+                    },
+                    "paceOverride": {
+                      "type": ["string", "null"],
+                      "enum": ["easy", "usual", "packed", null]
+                    }
+                  },
+                  "required": ["type", "date"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["stop.add"]
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "UUID version 7, made by the client"
+                    },
+                    "date": {
+                      "type": ["string", "null"],
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "Calendar date as YYYY-MM-DD"
+                    },
+                    "afterStopId": {
+                      "type": ["string", "null"],
+                      "format": "uuid"
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "flight",
+                        "stay",
+                        "food",
+                        "coffee",
+                        "activity",
+                        "run",
+                        "hike",
+                        "wellness",
+                        "shopping",
+                        "transit",
+                        "sight",
+                        "other"
+                      ]
+                    },
+                    "durationMin": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1440
+                    },
+                    "fixedStartLocal": {
+                      "type": ["string", "null"],
+                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                      "description": "Local time as HH:MM"
+                    },
+                    "tz": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "description": "IANA time zone, for example Asia/Tokyo"
+                    },
+                    "place": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "enum": ["saved"]
+                            },
+                            "providerRef": {
+                              "type": "string",
+                              "maxLength": 200,
+                              "pattern": "^[a-z][a-z0-9_]*:\\S+$",
+                              "description": "Provider-qualified place reference, for example osm:way/173154847"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "lat": {
+                              "type": "number",
+                              "minimum": -90,
+                              "maximum": 90
+                            },
+                            "lng": {
+                              "type": "number",
+                              "minimum": -180,
+                              "maximum": 180
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "airport",
+                                "station",
+                                "hotel",
+                                "restaurant",
+                                "cafe",
+                                "bar",
+                                "park",
+                                "trail",
+                                "bathhouse",
+                                "shop",
+                                "sight",
+                                "area",
+                                "other"
+                              ]
+                            },
+                            "attribution": {
+                              "type": "string",
+                              "maxLength": 500
+                            }
+                          },
+                          "required": ["source", "providerRef", "name", "lat", "lng"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "enum": ["custom"]
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "lat": {
+                              "type": "number",
+                              "minimum": -90,
+                              "maximum": 90
+                            },
+                            "lng": {
+                              "type": "number",
+                              "minimum": -180,
+                              "maximum": 180
+                            }
+                          },
+                          "required": ["source", "name"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "costInput": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "amountMinor": {
+                          "type": "integer",
+                          "maximum": 1000000000000,
+                          "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "basis": {
+                          "type": "string",
+                          "enum": ["per_person", "per_group", "per_room", "per_vehicle"]
+                        }
+                      },
+                      "required": ["amountMinor", "currency", "basis"]
+                    },
+                    "note": {
+                      "type": ["string", "null"],
+                      "maxLength": 4000
+                    }
+                  },
+                  "required": ["type", "id", "date", "afterStopId", "title", "kind"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["stop.update"]
+                    },
+                    "stopId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "flight",
+                        "stay",
+                        "food",
+                        "coffee",
+                        "activity",
+                        "run",
+                        "hike",
+                        "wellness",
+                        "shopping",
+                        "transit",
+                        "sight",
+                        "other"
+                      ]
+                    },
+                    "durationMin": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1440
+                    },
+                    "fixedStartLocal": {
+                      "type": ["string", "null"],
+                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                      "description": "Local time as HH:MM"
+                    },
+                    "tz": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "description": "IANA time zone, for example Asia/Tokyo"
+                    },
+                    "place": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "enum": ["saved"]
+                            },
+                            "providerRef": {
+                              "type": "string",
+                              "maxLength": 200,
+                              "pattern": "^[a-z][a-z0-9_]*:\\S+$",
+                              "description": "Provider-qualified place reference, for example osm:way/173154847"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "lat": {
+                              "type": "number",
+                              "minimum": -90,
+                              "maximum": 90
+                            },
+                            "lng": {
+                              "type": "number",
+                              "minimum": -180,
+                              "maximum": 180
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "airport",
+                                "station",
+                                "hotel",
+                                "restaurant",
+                                "cafe",
+                                "bar",
+                                "park",
+                                "trail",
+                                "bathhouse",
+                                "shop",
+                                "sight",
+                                "area",
+                                "other"
+                              ]
+                            },
+                            "attribution": {
+                              "type": "string",
+                              "maxLength": 500
+                            }
+                          },
+                          "required": ["source", "providerRef", "name", "lat", "lng"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "enum": ["custom"]
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "lat": {
+                              "type": "number",
+                              "minimum": -90,
+                              "maximum": 90
+                            },
+                            "lng": {
+                              "type": "number",
+                              "minimum": -180,
+                              "maximum": 180
+                            }
+                          },
+                          "required": ["source", "name"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "costInput": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "amountMinor": {
+                          "type": "integer",
+                          "maximum": 1000000000000,
+                          "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "basis": {
+                          "type": "string",
+                          "enum": ["per_person", "per_group", "per_room", "per_vehicle"]
+                        }
+                      },
+                      "required": ["amountMinor", "currency", "basis"]
+                    },
+                    "note": {
+                      "type": ["string", "null"],
+                      "maxLength": 4000
+                    }
+                  },
+                  "required": ["type", "stopId"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["stop.move"]
+                    },
+                    "stopId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "date": {
+                      "type": ["string", "null"],
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "Calendar date as YYYY-MM-DD"
+                    },
+                    "afterStopId": {
+                      "type": ["string", "null"],
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["type", "stopId", "date", "afterStopId"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["stop.remove"]
+                    },
+                    "stopId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["type", "stopId"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["leg.set"]
+                    },
+                    "fromStopId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "toStopId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "walk",
+                        "train",
+                        "bus",
+                        "taxi",
+                        "car",
+                        "ferry",
+                        "flight",
+                        "airport_bus",
+                        "other"
+                      ]
+                    },
+                    "minutes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1440
+                    }
+                  },
+                  "required": ["type", "fromStopId", "toStopId", "mode"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["leg.clear"]
+                    },
+                    "fromStopId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "toStopId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["type", "fromStopId", "toStopId"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["cost.add"]
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "UUID version 7, made by the client"
+                    },
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "flights",
+                        "hotels",
+                        "food",
+                        "transport",
+                        "activities",
+                        "wellness",
+                        "shopping",
+                        "fees",
+                        "other"
+                      ]
+                    },
+                    "phase": {
+                      "type": "string",
+                      "enum": ["pre_trip", "in_trip"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["booked_unpaid", "paid", "refunded", "cancelled"]
+                    },
+                    "amountMinor": {
+                      "type": "integer",
+                      "maximum": 1000000000000,
+                      "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "estimateKey": {
+                      "type": ["string", "null"],
+                      "pattern": "^stop:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "stopId": {
+                      "type": ["string", "null"],
+                      "format": "uuid"
+                    },
+                    "paidBy": {
+                      "type": ["string", "null"],
+                      "format": "uuid"
+                    },
+                    "spentOn": {
+                      "type": ["string", "null"],
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "Calendar date as YYYY-MM-DD"
+                    },
+                    "note": {
+                      "type": ["string", "null"],
+                      "maxLength": 4000
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "id",
+                    "category",
+                    "phase",
+                    "status",
+                    "amountMinor",
+                    "currency"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["cost.update"]
+                    },
+                    "costId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "flights",
+                        "hotels",
+                        "food",
+                        "transport",
+                        "activities",
+                        "wellness",
+                        "shopping",
+                        "fees",
+                        "other"
+                      ]
+                    },
+                    "phase": {
+                      "type": "string",
+                      "enum": ["pre_trip", "in_trip"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["booked_unpaid", "paid", "refunded", "cancelled"]
+                    },
+                    "amountMinor": {
+                      "type": "integer",
+                      "maximum": 1000000000000,
+                      "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "estimateKey": {
+                      "type": ["string", "null"],
+                      "pattern": "^stop:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "stopId": {
+                      "type": ["string", "null"],
+                      "format": "uuid"
+                    },
+                    "paidBy": {
+                      "type": ["string", "null"],
+                      "format": "uuid"
+                    },
+                    "spentOn": {
+                      "type": ["string", "null"],
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "Calendar date as YYYY-MM-DD"
+                    },
+                    "note": {
+                      "type": ["string", "null"],
+                      "maxLength": 4000
+                    }
+                  },
+                  "required": ["type", "costId"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["cost.remove"]
+                    },
+                    "costId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["type", "costId"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["budget.lock"]
+                    }
+                  },
+                  "required": ["type"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["booking.add"]
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "UUID version 7, made by the client"
+                    },
+                    "bookingType": {
+                      "type": "string",
+                      "enum": ["flight", "hotel", "train", "restaurant", "activity", "other"]
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "parts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "number": {
+                            "type": ["string", "null"],
+                            "minLength": 1,
+                            "maxLength": 20,
+                            "description": "Flight or train number, for example ZZ 428"
+                          },
+                          "start": {
+                            "type": "object",
+                            "properties": {
+                              "date": {
+                                "type": "string",
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "description": "Calendar date as YYYY-MM-DD"
+                              },
+                              "time": {
+                                "type": ["string", "null"],
+                                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                                "description": "Local time as HH:MM"
+                              },
+                              "tz": {
+                                "type": "string",
+                                "maxLength": 64,
+                                "description": "IANA time zone, for example Asia/Tokyo"
+                              },
+                              "name": {
+                                "type": ["string", "null"],
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "airport": {
+                                "type": ["string", "null"],
+                                "pattern": "^[A-Z]{3}$"
+                              },
+                              "terminal": {
+                                "type": ["string", "null"],
+                                "minLength": 1,
+                                "maxLength": 40
+                              },
+                              "address": {
+                                "type": ["string", "null"],
+                                "minLength": 1,
+                                "maxLength": 500
+                              }
+                            },
+                            "required": ["date", "tz"]
+                          },
+                          "end": {
+                            "type": ["object", "null"],
+                            "properties": {
+                              "date": {
+                                "type": "string",
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "description": "Calendar date as YYYY-MM-DD"
+                              },
+                              "time": {
+                                "type": ["string", "null"],
+                                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                                "description": "Local time as HH:MM"
+                              },
+                              "tz": {
+                                "type": "string",
+                                "maxLength": 64,
+                                "description": "IANA time zone, for example Asia/Tokyo"
+                              },
+                              "name": {
+                                "type": ["string", "null"],
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "airport": {
+                                "type": ["string", "null"],
+                                "pattern": "^[A-Z]{3}$"
+                              },
+                              "terminal": {
+                                "type": ["string", "null"],
+                                "minLength": 1,
+                                "maxLength": 40
+                              },
+                              "address": {
+                                "type": ["string", "null"],
+                                "minLength": 1,
+                                "maxLength": 500
+                              }
+                            },
+                            "required": ["date", "tz"]
+                          }
+                        },
+                        "required": ["start"]
+                      },
+                      "minItems": 1,
+                      "maxItems": 12
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["pending_confirm", "confirmed"]
+                    },
+                    "paid": {
+                      "type": "boolean"
+                    },
+                    "stopIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "maxItems": 20
+                    },
+                    "provider": {
+                      "type": ["string", "null"],
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "confirmationCode": {
+                      "type": ["string", "null"],
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "note": {
+                      "type": ["string", "null"],
+                      "maxLength": 4000
+                    },
+                    "price": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "amountMinor": {
+                          "type": "integer",
+                          "maximum": 1000000000000,
+                          "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        }
+                      },
+                      "required": ["amountMinor", "currency"]
+                    }
+                  },
+                  "required": ["type", "id", "bookingType", "title", "parts"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["booking.update"]
+                    },
+                    "bookingId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "parts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "number": {
+                            "type": ["string", "null"],
+                            "minLength": 1,
+                            "maxLength": 20,
+                            "description": "Flight or train number, for example ZZ 428"
+                          },
+                          "start": {
+                            "type": "object",
+                            "properties": {
+                              "date": {
+                                "type": "string",
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "description": "Calendar date as YYYY-MM-DD"
+                              },
+                              "time": {
+                                "type": ["string", "null"],
+                                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                                "description": "Local time as HH:MM"
+                              },
+                              "tz": {
+                                "type": "string",
+                                "maxLength": 64,
+                                "description": "IANA time zone, for example Asia/Tokyo"
+                              },
+                              "name": {
+                                "type": ["string", "null"],
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "airport": {
+                                "type": ["string", "null"],
+                                "pattern": "^[A-Z]{3}$"
+                              },
+                              "terminal": {
+                                "type": ["string", "null"],
+                                "minLength": 1,
+                                "maxLength": 40
+                              },
+                              "address": {
+                                "type": ["string", "null"],
+                                "minLength": 1,
+                                "maxLength": 500
+                              }
+                            },
+                            "required": ["date", "tz"]
+                          },
+                          "end": {
+                            "type": ["object", "null"],
+                            "properties": {
+                              "date": {
+                                "type": "string",
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "description": "Calendar date as YYYY-MM-DD"
+                              },
+                              "time": {
+                                "type": ["string", "null"],
+                                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                                "description": "Local time as HH:MM"
+                              },
+                              "tz": {
+                                "type": "string",
+                                "maxLength": 64,
+                                "description": "IANA time zone, for example Asia/Tokyo"
+                              },
+                              "name": {
+                                "type": ["string", "null"],
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "airport": {
+                                "type": ["string", "null"],
+                                "pattern": "^[A-Z]{3}$"
+                              },
+                              "terminal": {
+                                "type": ["string", "null"],
+                                "minLength": 1,
+                                "maxLength": 40
+                              },
+                              "address": {
+                                "type": ["string", "null"],
+                                "minLength": 1,
+                                "maxLength": 500
+                              }
+                            },
+                            "required": ["date", "tz"]
+                          }
+                        },
+                        "required": ["start"]
+                      },
+                      "minItems": 1,
+                      "maxItems": 12
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["pending_confirm", "confirmed", "cancelled"]
+                    },
+                    "paid": {
+                      "type": "boolean"
+                    },
+                    "stopIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "maxItems": 20
+                    },
+                    "provider": {
+                      "type": ["string", "null"],
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "confirmationCode": {
+                      "type": ["string", "null"],
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "note": {
+                      "type": ["string", "null"],
+                      "maxLength": 4000
+                    },
+                    "price": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "amountMinor": {
+                          "type": "integer",
+                          "maximum": 1000000000000,
+                          "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        }
+                      },
+                      "required": ["amountMinor", "currency"]
+                    }
+                  },
+                  "required": ["type", "bookingId"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["booking.remove"]
+                    },
+                    "bookingId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["type", "bookingId"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["file.remove"]
+                    },
+                    "fileId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["type", "fileId"]
+                }
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": ["changes"]
+      },
+      "BudgetSummary": {
+        "type": "object",
+        "properties": {
+          "homeCurrency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string",
+                  "minLength": 1,
+                  "x-extensible-enum": [
+                    "flights",
+                    "hotels",
+                    "food",
+                    "transport",
+                    "activities",
+                    "wellness",
+                    "shopping",
+                    "fees",
+                    "other"
+                  ]
+                },
+                "estimate": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "currency": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{3}$"
+                      },
+                      "amountMinor": {
+                        "type": "integer",
+                        "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                      }
+                    },
+                    "required": ["currency", "amountMinor"]
+                  }
+                },
+                "actual": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "currency": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{3}$"
+                      },
+                      "amountMinor": {
+                        "type": "integer",
+                        "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                      }
+                    },
+                    "required": ["currency", "amountMinor"]
+                  }
+                },
+                "projected": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "currency": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{3}$"
+                      },
+                      "amountMinor": {
+                        "type": "integer",
+                        "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                      }
+                    },
+                    "required": ["currency", "amountMinor"]
+                  }
+                }
+              },
+              "required": ["category", "estimate", "actual", "projected"]
+            }
+          },
+          "projected": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              "amountMinor": {
+                "type": "integer",
+                "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+              },
+              "unconverted": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "amountMinor": {
+                      "type": "integer",
+                      "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                    }
+                  },
+                  "required": ["currency", "amountMinor"]
+                }
+              },
+              "incomplete": {
+                "type": "boolean"
+              }
+            },
+            "required": ["currency", "amountMinor", "unconverted", "incomplete"]
+          },
+          "baseline": {
+            "type": ["object", "null"],
+            "properties": {
+              "snapshotId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "total": {
+                "type": "object",
+                "properties": {
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "amountMinor": {
+                    "type": "integer",
+                    "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                  },
+                  "unconverted": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "amountMinor": {
+                          "type": "integer",
+                          "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                        }
+                      },
+                      "required": ["currency", "amountMinor"]
+                    }
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["currency", "amountMinor", "unconverted", "incomplete"]
+              },
+              "lockedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "lockedBy": {
+                "type": ["string", "null"],
+                "format": "uuid"
+              }
+            },
+            "required": ["snapshotId", "total", "lockedAt", "lockedBy"]
+          }
+        },
+        "required": ["homeCurrency", "categories", "projected", "baseline"]
+      },
+      "BookingsResponse": {
+        "type": "object",
+        "properties": {
+          "tripId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bookings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "bookingType": {
+                  "type": "string",
+                  "minLength": 1,
+                  "x-extensible-enum": [
+                    "flight",
+                    "hotel",
+                    "train",
+                    "restaurant",
+                    "activity",
+                    "other"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "minLength": 1,
+                  "x-extensible-enum": ["pending_confirm", "confirmed", "cancelled"]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": ["string", "null"]
+                },
+                "confirmationCode": {
+                  "type": ["string", "null"]
+                },
+                "note": {
+                  "type": ["string", "null"]
+                },
+                "parts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "number": {
+                        "type": ["string", "null"]
+                      },
+                      "start": {
+                        "type": "object",
+                        "properties": {
+                          "date": {
+                            "type": "string",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                            "description": "Calendar date as YYYY-MM-DD"
+                          },
+                          "time": {
+                            "type": ["string", "null"],
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                            "description": "Local time as HH:MM"
+                          },
+                          "tz": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": ["string", "null"]
+                          },
+                          "airport": {
+                            "type": ["string", "null"]
+                          },
+                          "terminal": {
+                            "type": ["string", "null"]
+                          },
+                          "address": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["date", "time", "tz", "name", "airport", "terminal", "address"]
+                      },
+                      "end": {
+                        "type": ["object", "null"],
+                        "properties": {
+                          "date": {
+                            "type": "string",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                            "description": "Calendar date as YYYY-MM-DD"
+                          },
+                          "time": {
+                            "type": ["string", "null"],
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                            "description": "Local time as HH:MM"
+                          },
+                          "tz": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": ["string", "null"]
+                          },
+                          "airport": {
+                            "type": ["string", "null"]
+                          },
+                          "terminal": {
+                            "type": ["string", "null"]
+                          },
+                          "address": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["date", "time", "tz", "name", "airport", "terminal", "address"]
+                      }
+                    },
+                    "required": ["number", "start", "end"]
+                  }
+                },
+                "paid": {
+                  "type": "boolean"
+                },
+                "price": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "amountMinor": {
+                      "type": "integer",
+                      "description": "Amount in the currency smallest unit (JPY has none, PHP has 2)"
+                    }
+                  },
+                  "required": ["currency", "amountMinor"]
+                },
+                "stopIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BookingFile"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "bookingType",
+                "status",
+                "title",
+                "provider",
+                "confirmationCode",
+                "note",
+                "parts",
+                "paid",
+                "price",
+                "stopIds",
+                "files"
+              ]
+            }
+          }
+        },
+        "required": ["tripId", "bookings"]
+      },
+      "PlaceSearchAccepted": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "minLength": 1,
+            "x-extensible-enum": ["queued", "running", "done", "failed"]
+          }
+        },
+        "required": ["id", "status"]
+      },
+      "PlaceSearchRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID version 7, made by the client"
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "near": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "lng": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              }
+            },
+            "required": ["lat", "lng"]
+          }
+        },
+        "required": ["id", "query"]
+      },
+      "PlaceSearchResult": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "minLength": 1,
+            "x-extensible-enum": ["queued", "running", "done", "failed"]
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "providerRef": {
+                  "type": "string"
+                },
+                "nameJa": {
+                  "type": "string"
+                },
+                "nameEn": {
+                  "type": "string"
+                },
+                "lat": {
+                  "type": "number"
+                },
+                "lng": {
+                  "type": "number"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "attribution": {
+                  "type": "string"
+                }
+              },
+              "required": ["providerRef", "lat", "lng", "category", "type", "source", "attribution"]
+            },
+            "maxItems": 10,
+            "description": "Present when status is done"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "x-extensible-enum": ["rate_limited", "unavailable", "bad_request"],
+            "description": "Present when status is failed"
+          }
+        },
+        "required": ["id", "status"],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "done"
+                }
+              }
+            },
+            "then": {
+              "required": ["candidates"]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "failed"
+                }
+              }
+            },
+            "then": {
+              "required": ["reason"]
+            }
+          }
+        ]
+      }
+    },
+    "parameters": {}
+  },
+  "paths": {
+    "/v1/trips/{tripId}/bookings/{bookingId}/files": {
+      "post": {
+        "summary": "Attach a PDF, JPEG or PNG to a booking",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "tripId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "bookingId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "1 to 255 visible ASCII characters; the same key and body replays the stored answer"
+            },
+            "required": true,
+            "description": "1 to 255 visible ASCII characters; the same key and body replays the stored answer",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingFileForm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Stored; the file and the trip's new version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingFileResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not one id and one PDF, JPEG or PNG of 1 to 10,485,760 bytes (`invalid_request`), or a missing or malformed Idempotency-Key (`idempotency_key_required`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token (`unauthenticated`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No user for the token (`unknown_user`), or the role lacks the action (`forbidden`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trip or booking, or the caller is not a member (`not_found`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The booking has 10 files, or the id is already used (`conflict`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was used for another request (`idempotency_key_reused`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trips/{tripId}/files/{fileId}": {
+      "get": {
+        "summary": "The bytes of a file on one of the trip's bookings",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "tripId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "fileId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file as it was sent. No ETag, and never a 304",
+            "headers": {
+              "Content-Length": {
+                "schema": {
+                  "type": "string",
+                  "description": "The file's size in bytes"
+                },
+                "required": true,
+                "description": "The file's size in bytes"
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "description": "`attachment`, with the name in ASCII and, in `filename*`, in UTF-8"
+                },
+                "required": true,
+                "description": "`attachment`, with the name in ASCII and, in `filename*`, in UTF-8"
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "description": "Always `nosniff`"
+                },
+                "required": true,
+                "description": "Always `nosniff`"
+              },
+              "Content-Security-Policy": {
+                "schema": {
+                  "type": "string",
+                  "description": "Always `default-src 'none'; sandbox`"
+                },
+                "required": true,
+                "description": "Always `default-src 'none'; sandbox`"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "description": "Always `private, no-store`"
+                },
+                "required": true,
+                "description": "Always `private, no-store`"
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid parameters (`invalid_request`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token (`unauthenticated`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token is valid but belongs to no user (`unknown_user`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trip or file, or the caller is not a member (`not_found`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/flight-lookups": {
+      "post": {
+        "summary": "Queue a lookup of a flight's schedule by its number and date; poll its result",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "1 to 255 visible ASCII characters; the same key and body replays the stored answer"
+            },
+            "required": true,
+            "description": "1 to 255 visible ASCII characters; the same key and body replays the stored answer",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlightLookupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightLookupQueued"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body (`invalid_request`), or a missing or malformed Idempotency-Key (`idempotency_key_required`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token or session (`unauthenticated`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No user for the token (`unknown_user`), or a session's write from another origin (`forbidden`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lookup id is already used (`conflict`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was used for another request (`idempotency_key_reused`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/flight-lookups/{lookupId}": {
+      "get": {
+        "summary": "The caller's flight lookup: queued, running, done with legs, or failed",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "lookupId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lookup, with `Cache-Control: private, no-store`. `queued` and `running` come with `Retry-After: 1`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightLookupResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid parameters (`invalid_request`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token (`unauthenticated`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token is valid but belongs to no user (`unknown_user`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lookup for the caller in the last 7 days (`not_found`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/year": {
+      "get": {
+        "summary": "Year view: a score per month for each destination",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+              "description": "Calendar month as YYYY-MM"
+            },
+            "required": false,
+            "description": "Calendar month as YYYY-MM",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"]
+            },
+            "required": false,
+            "name": "local",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "12 months from `from` for every destination. Cache-Control: private, max-age=300; weak ETag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YearResponse"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: the `If-None-Match` validator matches"
+          },
+          "400": {
+            "description": "Invalid parameters (`invalid_request`); `detail` names the fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token (`unauthenticated`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token is valid but belongs to no user (`unknown_user`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/destinations/{destinationId}/month": {
+      "get": {
+        "summary": "Month view: the stored flight quotes for each date of a month",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "destinationId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+              "description": "Calendar month as YYYY-MM"
+            },
+            "required": true,
+            "description": "Calendar month as YYYY-MM",
+            "name": "month",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["economy", "premium_economy", "business", "first"]
+            },
+            "required": true,
+            "name": "cabin",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "required": true,
+            "name": "origin",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every date of the month with its preferred and cheapest quote, or null. Cache-Control: private, max-age=300; weak ETag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthResponse"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: the `If-None-Match` validator matches"
+          },
+          "400": {
+            "description": "Invalid parameters (`invalid_request`); `detail` names the fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token (`unauthenticated`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token is valid but belongs to no user (`unknown_user`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such destination, or no active route from `origin` with the cabin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trips": {
+      "get": {
+        "summary": "The caller's live trips, newest first, with cursor pagination",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of trips; `nextCursor` is null on the last page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid parameters (`invalid_request`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token (`unauthenticated`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token is valid but belongs to no user (`unknown_user`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trip, or the caller is not a member (`not_found`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a trip, optionally with its cities; the caller becomes its admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "1 to 255 visible ASCII characters; the same key and body replays the stored answer"
+            },
+            "required": true,
+            "description": "1 to 255 visible ASCII characters; the same key and body replays the stored answer",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTripRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripWriteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body (`invalid_request`), or a missing or malformed Idempotency-Key (`idempotency_key_required`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token (`unauthenticated`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No user for the token (`unknown_user`), or the role lacks the action (`forbidden`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trip or row, or the caller is not a member (`not_found`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A rule is broken against current data; `detail` names it (`conflict`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was used for another request (`idempotency_key_reused`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trips/{tripId}": {
+      "get": {
+        "summary": "The itinerary: trip, cities, days, stops in order and legs",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "tripId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole itinerary. Cache-Control: private, no-cache; weak ETag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItineraryResponse"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: the `If-None-Match` validator matches"
+          },
+          "400": {
+            "description": "Invalid parameters (`invalid_request`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token (`unauthenticated`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token is valid but belongs to no user (`unknown_user`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trip, or the caller is not a member (`not_found`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trips/{tripId}/changes": {
+      "post": {
+        "summary": "Apply 1 to 100 trip changes atomically, in order",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "tripId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "1 to 255 visible ASCII characters; the same key and body replays the stored answer"
+            },
+            "required": true,
+            "description": "1 to 255 visible ASCII characters; the same key and body replays the stored answer",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TripChangesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Applied; the trip's new version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripWriteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body (`invalid_request`), or a missing or malformed Idempotency-Key (`idempotency_key_required`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token (`unauthenticated`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No user for the token (`unknown_user`), or the role lacks the action (`forbidden`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trip or row, or the caller is not a member (`not_found`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A rule is broken against current data; `detail` names it (`conflict`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was used for another request (`idempotency_key_reused`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trips/{tripId}/budget": {
+      "get": {
+        "summary": "The working budget: estimate, actuals, projected total and the locked baseline",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "tripId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The budget summary. Amounts in different currencies are never added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetSummary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: the `If-None-Match` validator matches"
+          },
+          "400": {
+            "description": "Invalid parameters (`invalid_request`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token (`unauthenticated`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token is valid but belongs to no user (`unknown_user`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trip, or the caller is not a member (`not_found`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A stored budget figure is beyond the largest safe integer (`conflict`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trips/{tripId}/bookings": {
+      "get": {
+        "summary": "The trip's bookings, cancelled ones included, in the order they start",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "tripId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bookings as printed. Cache-Control: private, no-cache; weak ETag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingsResponse"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: the `If-None-Match` validator matches"
+          },
+          "400": {
+            "description": "Invalid parameters (`invalid_request`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token (`unauthenticated`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token is valid but belongs to no user (`unknown_user`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trip, or the caller is not a member (`not_found`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/place-searches": {
+      "post": {
+        "summary": "Queue a place search; poll its result",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "1 to 255 visible ASCII characters; the same key and body replays the stored answer"
+            },
+            "required": true,
+            "description": "1 to 255 visible ASCII characters; the same key and body replays the stored answer",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceSearchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceSearchAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body (`invalid_request`), or a missing or malformed Idempotency-Key (`idempotency_key_required`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token (`unauthenticated`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No user for the token (`unknown_user`), or the role lacks the action (`forbidden`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such trip or row, or the caller is not a member (`not_found`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A rule is broken against current data; `detail` names it (`conflict`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was used for another request (`idempotency_key_reused`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/place-searches/{searchId}": {
+      "get": {
+        "summary": "The caller's place search: queued, running, done with candidates, or failed",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "searchId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lookup. `queued` and `running` come with `Retry-After: 1`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceSearchResult"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: the `If-None-Match` validator matches"
+          },
+          "400": {
+            "description": "Invalid parameters (`invalid_request`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token (`unauthenticated`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token is valid but belongs to no user (`unknown_user`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such search for the caller (`not_found`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "webhooks": {}
+}

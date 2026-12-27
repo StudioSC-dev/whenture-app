@@ -1,0 +1,1010 @@
+[
+  {
+    "name": "document.view: trip-shared document, admin",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "ticket",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: trip-shared document, co_admin",
+    "actor": {
+      "userId": "u-coadmin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "co_admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "ticket",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: trip-shared document, traveler",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "ticket",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: trip-shared document, viewer",
+    "actor": {
+      "userId": "u-viewer",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "viewer"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "itinerary",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: trip-shared document, matching share link",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": {
+        "tripId": "trip-a"
+      }
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "ticket",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: trip-shared document, signed-in visitor with a matching share link",
+    "actor": {
+      "userId": "u-outsider",
+      "membership": null,
+      "shareLink": {
+        "tripId": "trip-a"
+      }
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "ticket",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: trip-shared document, nonmember",
+    "actor": {
+      "userId": "u-outsider",
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "ticket",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: trip-shared document, traveler of another trip",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-b",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "ticket",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: personal document, owner",
+    "actor": {
+      "userId": "u-owner",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "boarding_pass",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: personal document, another traveler",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "boarding_pass",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: personal document, admin of its trip",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "boarding_pass",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: personal document, share link",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": {
+        "tripId": "trip-a"
+      }
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "boarding_pass",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: owner reads their personal document with a null trip",
+    "actor": {
+      "userId": "u-owner",
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": null,
+      "ownerUserId": "u-owner",
+      "kind": "insurance",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: owner whose only membership is in an unrelated trip",
+    "actor": {
+      "userId": "u-owner",
+      "membership": {
+        "tripId": "trip-b",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "ticket",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: anonymous actor on a personal document",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": null,
+      "ownerUserId": "u-owner",
+      "kind": "ticket",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: sensitive document, owner",
+    "actor": {
+      "userId": "u-owner",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "passport",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: sensitive document, admin",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "passport",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: sensitive document, co_admin",
+    "actor": {
+      "userId": "u-coadmin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "co_admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "passport",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: sensitive document, traveler",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "passport",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: sensitive document, viewer",
+    "actor": {
+      "userId": "u-viewer",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "viewer"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "passport",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: sensitive document, share link",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": {
+        "tripId": "trip-a"
+      }
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "passport",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: sensitive document, nonmember",
+    "actor": {
+      "userId": "u-outsider",
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "passport",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: sensitive document, admin of another trip",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-b",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "passport",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: sensitive insurance document, traveler",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "insurance",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: sensitive insurance document, co_admin",
+    "actor": {
+      "userId": "u-coadmin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "co_admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "insurance",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: sensitive personal document with a null trip, owner",
+    "actor": {
+      "userId": "u-owner",
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": null,
+      "ownerUserId": "u-owner",
+      "kind": "visa",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: sensitive personal document with a null trip, admin",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": null,
+      "ownerUserId": "u-owner",
+      "kind": "visa",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: sensitive document, owner whose only membership is in an unrelated trip",
+    "actor": {
+      "userId": "u-owner",
+      "membership": {
+        "tripId": "trip-b",
+        "role": "viewer"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "passport",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: passport with sensitivity normal, traveler",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "passport",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: trip-shared passport with sensitivity normal, traveler",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "passport",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: trip-shared passport with sensitivity normal, viewer",
+    "actor": {
+      "userId": "u-viewer",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "viewer"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "passport",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: passport with sensitivity normal, owner",
+    "actor": {
+      "userId": "u-owner",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "passport",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: passport with sensitivity normal, admin",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "passport",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: trip-shared visa with sensitivity normal, traveler",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "visa",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: visa with sensitivity normal, co_admin",
+    "actor": {
+      "userId": "u-coadmin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "co_admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "visa",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: trip-shared document of an unknown kind is unclassified, traveler",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "id_card",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: trip-shared document of an unknown sensitivity is unclassified, traveler",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "ticket",
+      "sensitivity": "public"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: trip-shared document without kind or sensitivity is unclassified, traveler",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: trip-shared document without kind or sensitivity is unclassified, admin",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: trip-shared document without kind or sensitivity is unclassified, co_admin",
+    "actor": {
+      "userId": "u-coadmin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "co_admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: normal document without an owner field, traveler",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "kind": "ticket",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: owned ticket with no sensitivity, admin of its trip",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "ticket"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: owned ticket with no sensitivity, co_admin of its trip",
+    "actor": {
+      "userId": "u-coadmin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "co_admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "ticket"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: owned ticket with no sensitivity, owner",
+    "actor": {
+      "userId": "u-owner",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "ticket"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: owned ticket with an unknown sensitivity, admin of its trip",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "ticket",
+      "sensitivity": "public"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: owned ticket with an unknown sensitivity, owner",
+    "actor": {
+      "userId": "u-owner",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "ticket",
+      "sensitivity": "public"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "document.view: owned document of an unknown kind, admin of its trip",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "id_card",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "document.view: owned document of an unknown kind marked sensitive, admin of its trip",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "id_card",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": true
+    }
+  }
+]

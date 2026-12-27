@@ -1,0 +1,35 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "src/**",
+        "package.json",
+        "tsconfig*.json",
+        "tsdown.config.ts",
+        "index.html",
+        "public/**",
+        "vite.config.ts"
+      ]
+    },
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "**/*.ts",
+        "**/*.tsx",
+        "**/*.sql",
+        "package.json",
+        "vitest.config.ts",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/README.md",
+        "$TURBO_ROOT$/.github/workflows/ci.yml",
+        "$TURBO_ROOT$/packages/contracts/openapi.json",
+        "$TURBO_ROOT$/apps/api/src/**",
+        "$TURBO_ROOT$/packages/db/migrations/**",
+        "$TURBO_ROOT$/packages/db/sql/**"
+      ]
+    }
+  }
+}

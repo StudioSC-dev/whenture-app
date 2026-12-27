@@ -1,0 +1,11 @@
+{
+  "extends": "@whenture/config/tsconfig.base.json",
+  "include": [
+    "src/**/*.ts",
+    "deploy/**/*.ts",
+    "dev/**/*.ts",
+    "scripts/**/*.ts",
+    "test/**/*.ts",
+    "*.ts"
+  ]
+}

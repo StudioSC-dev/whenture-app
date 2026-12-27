@@ -1,0 +1,244 @@
+[
+  {
+    "name": "dietary.view: own, with no trip and no credentials",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "dietary.view",
+    "target": {
+      "tripId": null,
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "dietary.view: own, as a traveler of the trip",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "dietary.view",
+    "target": {
+      "tripId": "trip-a",
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "dietary.view: admin of a shared trip, another member",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "dietary.view",
+    "target": {
+      "tripId": "trip-a",
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "dietary.view: co_admin of a shared trip, another member",
+    "actor": {
+      "userId": "u-coadmin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "co_admin"
+      },
+      "shareLink": null
+    },
+    "action": "dietary.view",
+    "target": {
+      "tripId": "trip-a",
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "dietary.view: admin without a shared trip",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "dietary.view",
+    "target": {
+      "tripId": null,
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "dietary.view: admin of trip A, other user's shared trip is trip B",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "dietary.view",
+    "target": {
+      "tripId": "trip-b",
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "dietary.view: traveler, another member",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "dietary.view",
+    "target": {
+      "tripId": "trip-a",
+      "userId": "u-admin"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "dietary.view: viewer, another member",
+    "actor": {
+      "userId": "u-viewer",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "viewer"
+      },
+      "shareLink": null
+    },
+    "action": "dietary.view",
+    "target": {
+      "tripId": "trip-a",
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "dietary.view: share link, a member",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": {
+        "tripId": "trip-a"
+      }
+    },
+    "action": "dietary.view",
+    "target": {
+      "tripId": "trip-a",
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "dietary.view: nonmember, a member",
+    "actor": {
+      "userId": "u-outsider",
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "dietary.view",
+    "target": {
+      "tripId": "trip-a",
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "dietary.view: anonymous actor",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "dietary.view",
+    "target": {
+      "tripId": null,
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "dietary.view: anonymous actor on a row with a null user",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "dietary.view",
+    "target": {
+      "tripId": null,
+      "userId": null
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "dietary.view: admin, target without a user",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "dietary.view",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  }
+]

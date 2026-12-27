@@ -1,0 +1,43 @@
+{
+  "name": "@whenture/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node dist/main.js",
+    "build": "tsdown",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "dev:keys": "node dev/keys.ts",
+    "dev:token": "node dev/token.ts",
+    "openapi": "node scripts/openapi.ts",
+    "budgets": "tsdown && node scripts/budgets.ts",
+    "import-trip": "node scripts/import-trip.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.8",
+    "@hono/zod-openapi": "^1.6.3",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.19",
+    "jose": "^6.2.17",
+    "pino": "^10.4.0",
+    "postgres": "^3.4.9",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@whenture/adapters": "workspace:*",
+    "@whenture/config": "workspace:*",
+    "@whenture/contracts": "workspace:*",
+    "@whenture/core": "workspace:*",
+    "@whenture/db": "workspace:*",
+    "@whenture/ports": "workspace:*",
+    "tsdown": "^0.23.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

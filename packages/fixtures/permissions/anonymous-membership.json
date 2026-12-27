@@ -1,0 +1,162 @@
+[
+  {
+    "name": "anonymous actor with an admin membership: plan.edit",
+    "actor": {
+      "userId": null,
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "plan.edit",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "anonymous actor with an admin membership: members.manage",
+    "actor": {
+      "userId": null,
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "members.manage",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "anonymous actor with an admin membership: dietary.view of another member",
+    "actor": {
+      "userId": null,
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "dietary.view",
+    "target": {
+      "tripId": "trip-a",
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "anonymous actor with an admin membership: sensitive document",
+    "actor": {
+      "userId": null,
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": "u-owner",
+      "kind": "passport",
+      "sensitivity": "sensitive"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "anonymous actor with a traveler membership: trip-shared document",
+    "actor": {
+      "userId": null,
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "ticket",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "anonymous actor with a viewer membership and no share link: trip.view",
+    "actor": {
+      "userId": null,
+      "membership": {
+        "tripId": "trip-a",
+        "role": "viewer"
+      },
+      "shareLink": null
+    },
+    "action": "trip.view",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "anonymous actor with an admin membership and a matching share link: trip.view",
+    "actor": {
+      "userId": null,
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": {
+        "tripId": "trip-a"
+      }
+    },
+    "action": "trip.view",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "actor with an empty user id and an admin membership: plan.edit",
+    "actor": {
+      "userId": "",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "plan.edit",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  }
+]

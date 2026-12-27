@@ -1,0 +1,102 @@
+# PowerSync sync rules for the phones. This file is the only copy: docs/whenture-data-model.md
+# points here. packages/db/test/sync-rules.test.ts checks it against the migrated catalog, the
+# inventory (sync/inventory.ts) and the permission policy (@whenture/core), and validates it with
+# @powersync/service-sync-rules, the version used by the pinned PowerSync service release.
+#
+# Rules for editing:
+# - Every data query names its columns. No `SELECT *` and no `table.*`, so a new column is synced
+#   only after it is added here and to the inventory on purpose.
+# - Every query selects an `id`. Tables keyed by something other than a uuid `id` select a text
+#   expression of their primary-key columns `AS id`.
+# - Document rows carry metadata only; files download through short-lived signed links.
+# - The my_admin_trips role list is SENSITIVE_DOCUMENT_ROLES from packages/core.
+bucket_definitions:
+  # Every trip I am a member of
+  my_trips:
+    parameters: SELECT trip_id FROM app.trip_member WHERE user_id = request.user_id()
+    data:
+      - SELECT id, owner_id, title, status, start_date, end_date, home_currency, pace_override,
+          food_style_override, version, created_at, updated_at, deleted_at
+        FROM app.trip WHERE id = bucket.trip_id
+      - SELECT trip_id || ':' || user_id AS id, trip_id, user_id, role, display_name, pace_override,
+          walking_limit_m, created_at
+        FROM app.trip_member WHERE trip_id = bucket.trip_id
+      - SELECT id, trip_id, place_id, name, tz, start_date, end_date, sort_key, deleted_at
+        FROM app.trip_city WHERE trip_id = bucket.trip_id
+      - SELECT trip_id || ':' || date AS id, trip_id, date, theme, notes, pace_override,
+          start_local, updated_at
+        FROM app.trip_day WHERE trip_id = bucket.trip_id
+      - SELECT id, trip_id, date, sort_key, place_id, place_snapshot, place_snapshot_version, title,
+          kind, duration_min, fixed_start_local, tz, cost_input, note, booking_id, created_by,
+          version, created_at, updated_at, deleted_at, cost_input_version
+        FROM app.stop WHERE trip_id = bucket.trip_id
+      - SELECT id, trip_id, from_stop_id, to_stop_id, mode, options, options_version, estimated_for,
+          estimated_at, updated_at
+        FROM app.leg WHERE trip_id = bucket.trip_id
+      - SELECT stop_id || ':' || user_id AS id, stop_id, user_id, trip_id, skipping, updated_at
+        FROM app.stop_attendance WHERE trip_id = bucket.trip_id
+      - SELECT id, trip_id, author_id, title, note, ops, schema_version, status, accepted_ops,
+          decided_by, decided_at, decision_note, created_at
+        FROM app.suggestion WHERE trip_id = bucket.trip_id
+      - SELECT id, trip_id, author_id, target_type, target_id, parent_id, body, created_at,
+          edited_at, deleted_at
+        FROM app.comment WHERE trip_id = bucket.trip_id
+      - SELECT id, trip_id, actor_id, kind, ops, inverse_ops, schema_version, suggestion_id,
+          trip_version, created_at
+        FROM app.activity WHERE trip_id = bucket.trip_id
+      - SELECT id, trip_id, type, status, provider, confirmation_code, starts_at, ends_at,
+          estimate_key, details, details_version, source, inbound_message_id, created_by,
+          created_at, updated_at, deleted_at
+        FROM app.booking WHERE trip_id = bucket.trip_id
+      - SELECT booking_id || ':' || user_id AS id, booking_id, user_id, trip_id
+        FROM app.booking_traveler WHERE trip_id = bucket.trip_id
+      - SELECT id, trip_id, booking_id, carrier, flight_number, dep_airport, arr_airport,
+          dep_terminal, arr_terminal, scheduled_dep, scheduled_arr, dep_tz, arr_tz, cabin,
+          live_status, live_status_at, live_status_version, deleted_at
+        FROM app.flight_segment WHERE trip_id = bucket.trip_id
+      - SELECT id, trip_id, estimate_key, category, phase, status, amount_minor, currency,
+          charged_php_minor, fx_rate_id, paid_by, source, source_id, stop_id, spent_on, note,
+          created_at, updated_at, deleted_at
+        FROM app.cost_item WHERE trip_id = bucket.trip_id
+      - SELECT cost_item_id || ':' || user_id AS id, cost_item_id, user_id, trip_id, share_minor
+        FROM app.cost_share WHERE trip_id = bucket.trip_id
+      - SELECT trip_id AS id, trip_id, amount_minor, currency, snapshot_id, set_by, created_at
+        FROM app.budget WHERE trip_id = bucket.trip_id
+      - SELECT trip_id AS id, trip_id, trip_version, estimate_total_minor, actual_total_minor,
+          currency, updated_at
+        FROM app.trip_summary WHERE trip_id = bucket.trip_id
+      - SELECT id, trip_id, rule_key, title, detail, assignee_ids, due_start, due_end, unlocks_at,
+          done_by, done_at, sort_key, created_at, deleted_at
+        FROM app.checklist_item WHERE trip_id = bucket.trip_id
+      # Trip-shared, normal documents: every member
+      - SELECT id, trip_id, owner_user_id, booking_id, kind, title, mime, size_bytes, sensitivity,
+          client_encrypted, source, created_at
+        FROM app.document
+        WHERE trip_id = bucket.trip_id AND owner_user_id IS NULL AND sensitivity = 'normal'
+          AND deleted_at IS NULL
+  # Sensitive documents of a trip (passports and visas are always sensitive): SENSITIVE_DOCUMENT_ROLES
+  my_admin_trips:
+    parameters: SELECT trip_id FROM app.trip_member WHERE user_id = request.user_id()
+      AND (role = 'admin' OR role = 'co_admin')
+    data:
+      - SELECT id, trip_id, owner_user_id, booking_id, kind, title, mime, size_bytes, sensitivity,
+          client_encrypted, source, created_at
+        FROM app.document
+        WHERE trip_id = bucket.trip_id AND sensitivity = 'sensitive' AND deleted_at IS NULL
+  # Personal data: only my own rows
+  me:
+    parameters: SELECT request.user_id() AS user_id
+    data:
+      - SELECT user_id AS id, user_id, display_name, home_currency, pace, walking_limit_m,
+          food_style, hotel_class, preferred_airlines, earliest_wake, airport_lead_min_intl,
+          appearance, compare_flights, compare_hotels, fx_cushion_bp, inbound_alias, updated_at
+        FROM app.user_settings WHERE user_id = bucket.user_id
+      - SELECT id, user_id, key, value, schema_version, source, confidence, updated_at, deleted_at
+        FROM app.preference WHERE user_id = bucket.user_id
+      - SELECT user_id || ':' || place_id AS id, user_id, place_id, visits, last_visited_on
+        FROM app.visit_count WHERE user_id = bucket.user_id
+      - SELECT id, trip_id, owner_user_id, booking_id, kind, title, mime, size_bytes, sensitivity,
+          client_encrypted, source, created_at
+        FROM app.document WHERE owner_user_id = bucket.user_id AND deleted_at IS NULL
+      - SELECT id, user_id, trip_id, kind, payload, created_at, pushed_at, read_at, payload_version
+        FROM app.notification WHERE user_id = bucket.user_id

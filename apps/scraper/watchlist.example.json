@@ -1,0 +1,22 @@
+[
+  {
+    "destination": "Hong Kong",
+    "origin": "MNL",
+    "airports": ["HKG"],
+    "departDate": "2030-03-06",
+    "returnDate": "2030-03-12",
+    "cabins": ["economy", "business"],
+    "timesPerDay": 2,
+    "priority": 1
+  },
+  {
+    "destination": "Coron",
+    "origin": "MNL",
+    "airports": ["USU"],
+    "departDate": "2030-09-11",
+    "returnDate": "2030-09-15",
+    "cabins": ["economy", "business"],
+    "timesPerDay": 2,
+    "priority": 1
+  }
+]

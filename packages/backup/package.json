@@ -1,0 +1,31 @@
+{
+  "name": "@whenture/backup",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "backup": "node src/bin/backup.ts",
+    "age-check": "node src/bin/age-check.ts",
+    "restore": "node src/bin/restore.ts",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@whenture/adapters": "workspace:*",
+    "@whenture/ports": "workspace:*",
+    "postgres": "^3.4.9",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "^12.2.1",
+    "@types/node": "^26.6.6",
+    "@whenture/config": "workspace:*",
+    "@whenture/db": "workspace:*",
+    "testcontainers": "^12.2.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

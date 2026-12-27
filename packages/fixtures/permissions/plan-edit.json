@@ -1,0 +1,166 @@
+[
+  {
+    "name": "plan.edit: admin",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "plan.edit",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "plan.edit: co_admin",
+    "actor": {
+      "userId": "u-coadmin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "co_admin"
+      },
+      "shareLink": null
+    },
+    "action": "plan.edit",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "plan.edit: traveler",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "plan.edit",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "plan.edit: viewer",
+    "actor": {
+      "userId": "u-viewer",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "viewer"
+      },
+      "shareLink": null
+    },
+    "action": "plan.edit",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "plan.edit: share link",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": {
+        "tripId": "trip-a"
+      }
+    },
+    "action": "plan.edit",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "plan.edit: signed-in visitor with a share link",
+    "actor": {
+      "userId": "u-outsider",
+      "membership": null,
+      "shareLink": {
+        "tripId": "trip-a"
+      }
+    },
+    "action": "plan.edit",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "plan.edit: nonmember",
+    "actor": {
+      "userId": "u-outsider",
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "plan.edit",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "plan.edit: admin of trip A on trip B",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "plan.edit",
+    "target": {
+      "tripId": "trip-b"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "plan.edit: admin on a null trip",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "plan.edit",
+    "target": {
+      "tripId": null
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  }
+]

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Price Filter Options</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  button { font-family: inherit; }
+  .card { background: var(--t-ffffff); border: 1px solid var(--t-e5e1d8); border-radius: 16px; padding: 22px 24px; display: flex; flex-direction: column; gap: 16px; }
+  .optLabel { font-size: 12px; font-weight: 700; color: var(--t-6b6a66); text-transform: uppercase; letter-spacing: 0.06em; }
+  .optTitle { font-size: 18px; font-weight: 700; color: var(--t-141413); margin-top: 2px; }
+  .optCap { font-size: 13.5px; color: var(--t-55544f); margin-top: 4px; }
+  .seg { display: inline-flex; background: var(--t-eae6dc); border-radius: 12px; padding: 4px; gap: 4px; align-self: flex-start; }
+  .segBtn { border: none; background: transparent; padding: 0 14px; min-height: 36px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--t-44433e); cursor: pointer; }
+  .segBtn.active { background: var(--t-ffffff); color: var(--t-141413); box-shadow: 0 1px 2px rgba(20,20,19,0.14); }
+  .ddBtn { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--t-d9d4c8); background: var(--t-ffffff); font-size: 13.5px; font-weight: 600; color: var(--t-141413); cursor: pointer; }
+  .menu { border: 1px solid var(--t-e5e1d8); border-radius: 12px; box-shadow: 0 8px 24px rgba(20,20,19,0.10); background: var(--t-ffffff); padding: 6px; max-width: 360px; }
+  .menuItem { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; width: 100%; border: none; background: transparent; text-align: left; cursor: pointer; }
+  .menuItem.on { background: var(--t-f3f0e8); }
+  .menuTitle { font-size: 13.5px; font-weight: 700; color: var(--t-141413); }
+  .menuDesc { font-size: 12px; color: var(--t-55544f); margin-top: 1px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--t-d9d4c8); background: var(--t-ffffff); font-size: 13px; font-weight: 600; color: var(--t-141413); cursor: pointer; }
+  .switchRow { display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 600; color: var(--t-141413); }
+  .switch { width: 40px; height: 24px; border-radius: 999px; background: var(--t-d9d4c8); border: none; position: relative; cursor: pointer; padding: 0; }
+  .knob { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #FFFFFE; box-shadow: 0 1px 2px rgba(20,20,19,0.2); }
+  .miniDay { box-sizing: border-box; width: 92px; border-radius: 10px; padding: 8px 9px 10px; display: flex; flex-direction: column; gap: 3px; }
+  .miniNum { font-size: 12px; font-weight: 600; color: var(--t-44433e); }
+  .miniPrice { font-size: 15px; font-weight: 700; }
+  .miniCheap { font-size: 11px; color: var(--t-44433e); }
+
+  /* Theme tokens: light by default, dark when the system asks for it or the user picks it */
+  .app { --t-141413: #141413; --t-1f5b3f: #1F5B3F; --t-44433e: #44433E; --t-55544f: #55544F; --t-6b6a66: #6B6A66; --t-7a5200: #7A5200; --t-9b3b27: #9B3B27; --t-d9d4c8: #D9D4C8; --t-dcefe3: #DCEFE3; --t-e3f1e8: #E3F1E8; --t-e5e1d8: #E5E1D8; --t-eae6dc: #EAE6DC; --t-f3f0e8: #F3F0E8; --t-f6f4ee: #F6F4EE; --t-fae2db: #FAE2DB; --t-fbf0d6: #FBF0D6; --t-ffffff: #FFFFFF; }
+  @media (prefers-color-scheme: dark) {
+  .app:not(.light) { --t-141413: #F3F1EA; --t-1f5b3f: #9FD6B7; --t-44433e: #D6D2C8; --t-55544f: #C4C0B6; --t-6b6a66: #A9A59B; --t-7a5200: #F0C878; --t-9b3b27: #F0A08C; --t-d9d4c8: #4A4844; --t-dcefe3: #1F3A2D; --t-e3f1e8: #1E3328; --t-e5e1d8: #3A3936; --t-eae6dc: #33322F; --t-f3f0e8: #2A2926; --t-f6f4ee: #141413; --t-fae2db: #42261F; --t-fbf0d6: #3A3020; --t-ffffff: #1E1E1C; }
+  .app:not(.light) [stroke="#141413"] { stroke: #F3F1EA; } .app:not(.light) [fill="#141413"] { fill: #F3F1EA; }
+  .app:not(.light) [stroke="#1F5B3F"] { stroke: #9FD6B7; } .app:not(.light) [fill="#1F5B3F"] { fill: #9FD6B7; }
+  .app:not(.light) .dayTag { background: rgba(20,20,19,0.55); } .app:not(.light) [style*="rgba(255,255,255,0.85)"] { background: rgba(30,30,28,0.88) !important; } .app:not(.light) [style*="rgba(255,255,255,0.75)"] { background: rgba(30,30,28,0.8) !important; }
+  body:not(:has(.app.light)) { background: #141413; }
+  }
+  .app.dark { --t-141413: #F3F1EA; --t-1f5b3f: #9FD6B7; --t-44433e: #D6D2C8; --t-55544f: #C4C0B6; --t-6b6a66: #A9A59B; --t-7a5200: #F0C878; --t-9b3b27: #F0A08C; --t-d9d4c8: #4A4844; --t-dcefe3: #1F3A2D; --t-e3f1e8: #1E3328; --t-e5e1d8: #3A3936; --t-eae6dc: #33322F; --t-f3f0e8: #2A2926; --t-f6f4ee: #141413; --t-fae2db: #42261F; --t-fbf0d6: #3A3020; --t-ffffff: #1E1E1C; }
+  .app.dark [stroke="#141413"] { stroke: #F3F1EA; } .app.dark [fill="#141413"] { fill: #F3F1EA; }
+  .app.dark [stroke="#1F5B3F"] { stroke: #9FD6B7; } .app.dark [fill="#1F5B3F"] { fill: #9FD6B7; }
+  .app.dark .dayTag { background: rgba(20,20,19,0.55); } .app.dark [style*="rgba(255,255,255,0.85)"] { background: rgba(30,30,28,0.88) !important; } .app.dark [style*="rgba(255,255,255,0.75)"] { background: rgba(30,30,28,0.8) !important; }
+  body { background: #F6F4EE; }
+  body:has(.app.dark) { background: #141413; }
+  @media (prefers-color-scheme: dark) { body:has(.app.light) { background: #F6F4EE; } }
+  .app { color-scheme: light; }
+  .app.dark { color-scheme: dark; }
+  .themeFab { position: fixed; right: 16px; bottom: 16px; z-index: 40; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--t-d9d4c8, #D9D4C8); background: var(--t-ffffff, #FFFFFF); color: var(--t-141413, #141413); font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(20,20,19,0.18); font-family: inherit; }
+</style>
+</helmet>
+
+<div class="app {{themeCls}}" style="width: 1200px; height: 760px; box-sizing: border-box; padding: 40px; background: var(--t-f6f4ee); color: var(--t-141413); display: flex; flex-direction: column; gap: 24px;">
+  <button class="themeFab" onClick="{{cycleTheme}}" aria-label="{{themeAria}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>{{themeLabel}}</button>
+  <div>
+    <div style="font-size: 26px; font-weight: 700; letter-spacing: -0.01em;">Price filter: four ways to switch it</div>
+    <div style="font-size: 14px; color: var(--t-6b6a66); margin-top: 4px;">Preferred (airlines you fly + 4★ hotels) · Pinned only (specific flights and properties) · Cheapest possible</div>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; flex: 1;">
+
+    <!-- A -->
+    <div class="card">
+      <div>
+        <div class="optLabel">Option A</div>
+        <div class="optTitle">Segmented control</div>
+        <div class="optCap">All three modes visible, one tap to switch.</div>
+      </div>
+      <div class="seg" role="group" aria-label="Which prices to show">
+        <button class="segBtn active" aria-pressed="true">Preferred</button>
+        <button class="segBtn" aria-pressed="false">Pinned only</button>
+        <button class="segBtn" aria-pressed="false">Cheapest</button>
+      </div>
+      <div style="font-size: 13px; color: var(--t-6b6a66);">Average of your preferred airlines (TAP, SAS, KLM nonstop) and 4★ hotels.</div>
+    </div>
+
+    <!-- B -->
+    <div class="card">
+      <div>
+        <div class="optLabel">Option B</div>
+        <div class="optTitle">Dropdown</div>
+        <div class="optCap">Compact, with room to explain each mode.</div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px;">
+        <button class="ddBtn" aria-haspopup="listbox" aria-expanded="true">
+          Prices: Preferred
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="#141413" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="menu">
+          <button class="menuItem on">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="margin-top: 2px; flex-shrink: 0;"><path d="M5 12l5 5 9-10" stroke="#1F5B3F" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span><span class="menuTitle" style="display: block;">Preferred</span><span class="menuDesc" style="display: block;">Your airlines and 4★ hotels, averaged</span></span>
+          </button>
+          <button class="menuItem">
+            <span style="width: 16px; flex-shrink: 0;"></span>
+            <span><span class="menuTitle" style="display: block;">Pinned only</span><span class="menuDesc" style="display: block;">Just the flights and properties you pinned</span></span>
+          </button>
+          <button class="menuItem">
+            <span style="width: 16px; flex-shrink: 0;"></span>
+            <span><span class="menuTitle" style="display: block;">Cheapest possible</span><span class="menuDesc" style="display: block;">Any airline incl. budget, any hotel rating</span></span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- C -->
+    <div class="card">
+      <div>
+        <div class="optLabel">Option C</div>
+        <div class="optTitle">Pinned chip + cheapest switch</div>
+        <div class="optCap">Two independent filters. Needs a rule for when both are on.</div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 20px; flex-wrap: wrap;">
+        <button class="chip" aria-pressed="false">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4-1-6zM12 13v8" stroke="#141413" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+          Pinned only
+        </button>
+        <div class="switchRow">
+          <button class="switch" role="switch" aria-checked="false" aria-label="Show cheapest possible"><span class="knob"></span></button>
+          Show cheapest possible
+        </div>
+      </div>
+      <div style="font-size: 13px; color: var(--t-6b6a66);">Off by default: calendar shows the Preferred average.</div>
+    </div>
+
+    <!-- D -->
+    <div class="card">
+      <div>
+        <div style="display: flex; align-items: center; gap: 8px;"><span class="optLabel">Option D</span><span style="font-size: 11.5px; font-weight: 700; color: var(--t-1f5b3f); background: var(--t-dcefe3); padding: 2px 8px; border-radius: 999px;">Chosen</span></div>
+        <div class="optTitle">Show both, no cheapest switch</div>
+        <div class="optCap">Preferred price leads; the cheapest-possible price sits under it on every date.</div>
+      </div>
+      <div style="display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap;">
+        <div class="miniDay" style="background: var(--t-e3f1e8);">
+          <span class="miniNum">17</span>
+          <span class="miniPrice" style="color: var(--t-1f5b3f);">₱165K</span>
+          <span class="miniCheap">cheapest ₱100K</span>
+        </div>
+        <div class="miniDay" style="background: var(--t-fbf0d6);">
+          <span class="miniNum">18</span>
+          <span class="miniPrice" style="color: var(--t-7a5200);">₱171K</span>
+          <span class="miniCheap">cheapest ₱104K</span>
+        </div>
+        <div class="miniDay" style="background: var(--t-fae2db);">
+          <span class="miniNum">19</span>
+          <span class="miniPrice" style="color: var(--t-9b3b27);">₱179K</span>
+          <span class="miniCheap">cheapest ₱109K</span>
+        </div>
+        <button class="chip" aria-pressed="false" style="margin-left: 8px;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4-1-6zM12 13v8" stroke="#141413" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+          Pinned only
+        </button>
+      </div>
+    </div>
+
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":760}}'>
+class Component extends DCLogic {
+  renderValsBase() {
+    return {};
+  }
+  renderVals() {
+    const v = this.renderValsBase();
+    const t = (this.state && this.state.theme) || 'auto';
+    const next = { auto: 'dark', dark: 'light', light: 'auto' }[t];
+    const label = { auto: 'Theme: Auto', dark: 'Theme: Dark', light: 'Theme: Light' }[t];
+    return Object.assign(v, {
+      themeCls: t === 'auto' ? '' : t,
+      themeLabel: label,
+      themeAria: label + '. Tap to switch',
+      cycleTheme: () => this.setState({ theme: next })
+    });
+  }
+}
+</script>
+</body>
+</html>

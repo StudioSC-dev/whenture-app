@@ -1,0 +1,273 @@
+[
+  {
+    "name": "suggestion.decide: admin",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "suggestion.decide",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "suggestion.decide: co_admin",
+    "actor": {
+      "userId": "u-coadmin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "co_admin"
+      },
+      "shareLink": null
+    },
+    "action": "suggestion.decide",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "suggestion.decide: traveler",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "suggestion.decide",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "suggestion.decide: viewer",
+    "actor": {
+      "userId": "u-viewer",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "viewer"
+      },
+      "shareLink": null
+    },
+    "action": "suggestion.decide",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "suggestion.decide: share link",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": {
+        "tripId": "trip-a"
+      }
+    },
+    "action": "suggestion.decide",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "suggestion.decide: nonmember",
+    "actor": {
+      "userId": "u-outsider",
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "suggestion.decide",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "suggestion.decide: co_admin of trip A on trip B",
+    "actor": {
+      "userId": "u-coadmin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "co_admin"
+      },
+      "shareLink": null
+    },
+    "action": "suggestion.decide",
+    "target": {
+      "tripId": "trip-b"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "suggestion.create: admin",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "suggestion.create",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "suggestion.create: co_admin",
+    "actor": {
+      "userId": "u-coadmin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "co_admin"
+      },
+      "shareLink": null
+    },
+    "action": "suggestion.create",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "suggestion.create: traveler",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "suggestion.create",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "suggestion.create: viewer",
+    "actor": {
+      "userId": "u-viewer",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "viewer"
+      },
+      "shareLink": null
+    },
+    "action": "suggestion.create",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "suggestion.create: share link",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": {
+        "tripId": "trip-a"
+      }
+    },
+    "action": "suggestion.create",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "suggestion.create: signed-in visitor with a share link",
+    "actor": {
+      "userId": "u-outsider",
+      "membership": null,
+      "shareLink": {
+        "tripId": "trip-a"
+      }
+    },
+    "action": "suggestion.create",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "suggestion.create: nonmember",
+    "actor": {
+      "userId": "u-outsider",
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "suggestion.create",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "suggestion.create: traveler of trip A on trip B",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "suggestion.create",
+    "target": {
+      "tripId": "trip-b"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  }
+]

@@ -1,0 +1,258 @@
+[
+  {
+    "name": "preferences.view: own, with no trip and no credentials",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "preferences.view",
+    "target": {
+      "tripId": null,
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "preferences.view: own, as a traveler of a trip",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "preferences.view",
+    "target": {
+      "tripId": null,
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "preferences.view: admin reading another member's on a shared trip",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "preferences.view",
+    "target": {
+      "tripId": "trip-a",
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "preferences.view: traveler reading another user's",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "preferences.view",
+    "target": {
+      "tripId": null,
+      "userId": "u-admin"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "preferences.view: share link",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": {
+        "tripId": "trip-a"
+      }
+    },
+    "action": "preferences.view",
+    "target": {
+      "tripId": "trip-a",
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "preferences.view: anonymous actor",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "preferences.view",
+    "target": {
+      "tripId": null,
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "preferences.view: anonymous actor on a row with a null user",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "preferences.view",
+    "target": {
+      "tripId": null,
+      "userId": null
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "settings.view: own, with no trip and no credentials",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "settings.view",
+    "target": {
+      "tripId": null,
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "settings.view: own, as a traveler of a trip",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "settings.view",
+    "target": {
+      "tripId": null,
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "settings.view: admin reading another member's on a shared trip",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "settings.view",
+    "target": {
+      "tripId": "trip-a",
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "settings.view: traveler reading another user's",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "traveler"
+      },
+      "shareLink": null
+    },
+    "action": "settings.view",
+    "target": {
+      "tripId": null,
+      "userId": "u-admin"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "settings.view: share link",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": {
+        "tripId": "trip-a"
+      }
+    },
+    "action": "settings.view",
+    "target": {
+      "tripId": "trip-a",
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "settings.view: anonymous actor",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "settings.view",
+    "target": {
+      "tripId": null,
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "settings.view: anonymous actor on a row with a null user",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "settings.view",
+    "target": {
+      "tripId": null,
+      "userId": null
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  }
+]

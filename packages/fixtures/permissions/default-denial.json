@@ -1,0 +1,304 @@
+[
+  {
+    "name": "unknown action: trip.edit by an admin",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "trip.edit",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "unknown_action"
+    }
+  },
+  {
+    "name": "unknown action: empty string",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "unknown_action"
+    }
+  },
+  {
+    "name": "unknown action: wrong case",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "TRIP.VIEW",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "unknown_action"
+    }
+  },
+  {
+    "name": "unknown action: trailing space",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "trip.view ",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "unknown_action"
+    }
+  },
+  {
+    "name": "unknown action: __proto__",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "__proto__",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "unknown_action"
+    }
+  },
+  {
+    "name": "unknown action: constructor",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "constructor",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "unknown_action"
+    }
+  },
+  {
+    "name": "unknown action: toString",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "toString",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "unknown_action"
+    }
+  },
+  {
+    "name": "unknown action: own row",
+    "actor": {
+      "userId": "u-traveler",
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "preferences.edit",
+    "target": {
+      "tripId": null,
+      "userId": "u-traveler"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "unknown_action"
+    }
+  },
+  {
+    "name": "unknown role: owner on trip.view",
+    "actor": {
+      "userId": "u-x",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "owner"
+      },
+      "shareLink": null
+    },
+    "action": "trip.view",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "unknown role: ADMIN on plan.edit",
+    "actor": {
+      "userId": "u-x",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "ADMIN"
+      },
+      "shareLink": null
+    },
+    "action": "plan.edit",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "unknown role: empty string on comment.create",
+    "actor": {
+      "userId": "u-x",
+      "membership": {
+        "tripId": "trip-a",
+        "role": ""
+      },
+      "shareLink": null
+    },
+    "action": "comment.create",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "unknown role: __proto__ on members.manage",
+    "actor": {
+      "userId": "u-x",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "__proto__"
+      },
+      "shareLink": null
+    },
+    "action": "members.manage",
+    "target": {
+      "tripId": "trip-a"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "unknown role: constructor on document.view of a trip-shared document",
+    "actor": {
+      "userId": "u-x",
+      "membership": {
+        "tripId": "trip-a",
+        "role": "constructor"
+      },
+      "shareLink": null
+    },
+    "action": "document.view",
+    "target": {
+      "tripId": "trip-a",
+      "ownerUserId": null,
+      "kind": "ticket",
+      "sensitivity": "normal"
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "empty ids: membership and target trip both empty",
+    "actor": {
+      "userId": "u-admin",
+      "membership": {
+        "tripId": "",
+        "role": "admin"
+      },
+      "shareLink": null
+    },
+    "action": "plan.edit",
+    "target": {
+      "tripId": ""
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "empty ids: share link and target trip both empty",
+    "actor": {
+      "userId": null,
+      "membership": null,
+      "shareLink": {
+        "tripId": ""
+      }
+    },
+    "action": "trip.view",
+    "target": {
+      "tripId": ""
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  },
+  {
+    "name": "empty ids: actor and target user both empty",
+    "actor": {
+      "userId": "",
+      "membership": null,
+      "shareLink": null
+    },
+    "action": "preferences.view",
+    "target": {
+      "tripId": null,
+      "userId": ""
+    },
+    "expected": {
+      "allowed": false,
+      "reason": "no_applicable_allow_rule"
+    }
+  }
+]

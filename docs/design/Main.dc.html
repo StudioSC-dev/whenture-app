@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Year View: Good Time To Go</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+  body { margin: 0; background: var(--t-f6f4ee); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  button { font-family: inherit; }
+  .iconBtn { width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--t-e5e1d8); background: var(--t-ffffff); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .iconBtn:hover { background: var(--t-f0ece2); }
+  .iconBtn:focus-visible { outline: 3px solid var(--t-141413); outline-offset: 2px; }
+  .legendDot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 6px; vertical-align: middle; }
+  .monthLabel { text-align: center; font-size: 11px; font-weight: 700; color: var(--t-8a887f); text-transform: uppercase; letter-spacing: 0.06em; padding: 4px 0 10px; position: sticky; top: 0; background: var(--t-ffffff); z-index: 2; }
+  .monthLabel.today { color: var(--t-b45309); }
+  .headSpacer { position: sticky; top: 0; background: var(--t-ffffff); z-index: 2; }
+  .destName { font-weight: 700; font-size: 14px; color: var(--t-141413); line-height: 1.3; }
+  .destSub { font-size: 11.5px; color: var(--t-8a887f); margin-top: 2px; line-height: 1.3; }
+  .cell { display: block; box-sizing: border-box; width: 100%; aspect-ratio: 1 / 1; min-height: 26px; border-radius: 8px; border: none; padding: 0; cursor: pointer; transition: transform 0.12s ease; }
+  .cell:hover { transform: scale(1.1); }
+  .cell:focus-visible { outline: 3px solid var(--t-141413); outline-offset: 2px; }
+  .cell.good { background: var(--t-2f6f52); }
+  .cell.ok { background: var(--t-e7b23d); }
+  .cell.bad { background: var(--t-d9735c); }
+  .cell.today { box-shadow: 0 0 0 2px var(--t-141413) inset; }
+  .scorePill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+  .scorePill.good { background: var(--t-dcefe3); color: var(--t-1f5b3f); }
+  .scorePill.ok { background: var(--t-fcefd1); color: var(--t-8a5a00); }
+  .scorePill.bad { background: var(--t-fbe1db); color: var(--t-9b3b27); }
+  .cell.pickRing { box-shadow: 0 0 0 3px var(--t-141413); }
+  .promptLabel { font-size: 12px; font-weight: 700; color: var(--t-6b6a66); text-transform: uppercase; letter-spacing: 0.06em; }
+  .promptInput { flex: 1 1 280px; min-height: 44px; box-sizing: border-box; border: 1px solid var(--t-d9d4c8); border-radius: 10px; padding: 0 14px; font-size: 14.5px; font-family: inherit; color: var(--t-141413); background: var(--t-ffffff); }
+  .primaryBtn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border: none; border-radius: 10px; background: var(--t-141413); color: var(--t-ffffff); font-size: 14px; font-weight: 700; cursor: pointer; text-decoration: none; }
+  .primaryBtn:hover { background: var(--t-2c2c2a); color: var(--t-ffffff); }
+  .ghostBtn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--t-d9d4c8); background: var(--t-ffffff); font-size: 14px; font-weight: 600; color: var(--t-141413); cursor: pointer; }
+  .exChip { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px dashed var(--t-b9b3a5); background: var(--t-ffffff); font-size: 13px; color: var(--t-44433e); cursor: pointer; }
+  .exChip:hover { border-color: var(--t-55544f); }
+  .newPill { font-size: 12px; font-weight: 700; color: var(--t-1f4f6f); background: var(--t-ddebf3); padding: 2px 9px; border-radius: 999px; }
+  .soonBanner { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; background: var(--t-1f1f1e); color: #FFFFFE; border-radius: 16px; padding: 16px 20px; }
+  .soonBtn { display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 10px; background: var(--t-ffffff); color: var(--t-141413); font-size: 13.5px; font-weight: 700; text-decoration: none; }
+  .soonBtn:hover { background: var(--t-f0ece2); color: var(--t-141413); }
+  .soonGhost { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.35); color: #FFFFFE; font-size: 13.5px; font-weight: 600; text-decoration: none; }
+  .soonGhost:hover { background: rgba(255,255,255,0.12); color: #FFFFFE; }
+  .tabBtn { min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--t-d9d4c8); background: var(--t-ffffff); font-size: 13px; font-weight: 600; color: var(--t-44433e); cursor: pointer; }
+  .tabBtn.on { background: var(--t-141413); border-color: var(--t-141413); color: var(--t-ffffff); }
+  .tripCard { display: flex; flex-direction: column; gap: 6px; background: var(--t-ffffff); border: 1px solid var(--t-e5e1d8); border-radius: 14px; padding: 14px 16px; text-decoration: none; color: var(--t-141413); }
+  .tripCard:hover { border-color: var(--t-b9b3a5); color: var(--t-141413); }
+  .tripPill { align-self: flex-start; font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
+  .tripPill.booked { color: var(--t-1f5b3f); background: var(--t-dcefe3); }
+  .tripPill.planning { color: var(--t-44433e); background: var(--t-eae6dc); }
+  .tripPill.idea { color: var(--t-5a3e7a); background: var(--t-ece4f5); }
+  .tripPill.visit { color: var(--t-8a4b12); background: var(--t-fce9d6); }
+  .switchRow { display: inline-flex; align-items: center; gap: 8px; border: none; background: none; padding: 0; min-height: 36px; font-size: 13px; font-weight: 600; color: var(--t-141413); cursor: pointer; font-family: inherit; }
+  .switch { width: 40px; height: 24px; border-radius: 999px; position: relative; display: inline-block; flex-shrink: 0; }
+  .switch.on { background: var(--t-2f6f52); }
+  .switch.off { background: var(--t-c9c3b6); }
+  .knob { position: absolute; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #FFFFFE; box-shadow: 0 1px 2px rgba(20,20,19,0.25); }
+
+  /* Theme tokens: light by default, dark when the system asks for it or the user picks it */
+  .app { --t-141413: #141413; --t-1f1f1e: #1F1F1E; --t-1f4f6f: #1F4F6F; --t-1f5b3f: #1F5B3F; --t-2c2c2a: #2C2C2A; --t-2f6f52: #2F6F52; --t-44433e: #44433E; --t-55544f: #55544F; --t-5a3e7a: #5A3E7A; --t-6b6a66: #6B6A66; --t-8a4b12: #8A4B12; --t-8a5a00: #8A5A00; --t-8a887f: #8A887F; --t-9b3b27: #9B3B27; --t-b45309: #B45309; --t-b9b3a5: #B9B3A5; --t-c9c3b6: #C9C3B6; --t-d9735c: #D9735C; --t-d9d4c8: #D9D4C8; --t-dcefe3: #DCEFE3; --t-ddebf3: #DDEBF3; --t-e5e1d8: #E5E1D8; --t-e7b23d: #E7B23D; --t-eae6dc: #EAE6DC; --t-ece4f5: #ECE4F5; --t-f0ece2: #F0ECE2; --t-f6f4ee: #F6F4EE; --t-fbe1db: #FBE1DB; --t-fce9d6: #FCE9D6; --t-fcefd1: #FCEFD1; --t-ffffff: #FFFFFF; }
+  @media (prefers-color-scheme: dark) {
+  .app:not(.light) { --t-141413: #F3F1EA; --t-1f1f1e: #2A2A28; --t-1f4f6f: #A9D1EC; --t-1f5b3f: #9FD6B7; --t-2c2c2a: #D9D6CE; --t-2f6f52: #4E9A76; --t-44433e: #D6D2C8; --t-55544f: #C4C0B6; --t-5a3e7a: #CDB6EC; --t-6b6a66: #A9A59B; --t-8a4b12: #F2B57E; --t-8a5a00: #F0C878; --t-8a887f: #9C988F; --t-9b3b27: #F0A08C; --t-b45309: #F0A050; --t-b9b3a5: #6F6B63; --t-c9c3b6: #57544E; --t-d9735c: #C9664F; --t-d9d4c8: #4A4844; --t-dcefe3: #1F3A2D; --t-ddebf3: #1D2E3A; --t-e5e1d8: #3A3936; --t-e7b23d: #C9973A; --t-eae6dc: #33322F; --t-ece4f5: #2E2538; --t-f0ece2: #2E2D2A; --t-f6f4ee: #141413; --t-fbe1db: #42261F; --t-fce9d6: #3D2A1A; --t-fcefd1: #3A3020; --t-ffffff: #1E1E1C; }
+  .app:not(.light) [stroke="#141413"] { stroke: #F3F1EA; } .app:not(.light) [fill="#141413"] { fill: #F3F1EA; }
+  .app:not(.light) .dayTag { background: rgba(20,20,19,0.55); } .app:not(.light) [style*="rgba(255,255,255,0.85)"] { background: rgba(30,30,28,0.88) !important; } .app:not(.light) [style*="rgba(255,255,255,0.75)"] { background: rgba(30,30,28,0.8) !important; }
+  body:not(:has(.app.light)) { background: #141413; }
+  }
+  .app.dark { --t-141413: #F3F1EA; --t-1f1f1e: #2A2A28; --t-1f4f6f: #A9D1EC; --t-1f5b3f: #9FD6B7; --t-2c2c2a: #D9D6CE; --t-2f6f52: #4E9A76; --t-44433e: #D6D2C8; --t-55544f: #C4C0B6; --t-5a3e7a: #CDB6EC; --t-6b6a66: #A9A59B; --t-8a4b12: #F2B57E; --t-8a5a00: #F0C878; --t-8a887f: #9C988F; --t-9b3b27: #F0A08C; --t-b45309: #F0A050; --t-b9b3a5: #6F6B63; --t-c9c3b6: #57544E; --t-d9735c: #C9664F; --t-d9d4c8: #4A4844; --t-dcefe3: #1F3A2D; --t-ddebf3: #1D2E3A; --t-e5e1d8: #3A3936; --t-e7b23d: #C9973A; --t-eae6dc: #33322F; --t-ece4f5: #2E2538; --t-f0ece2: #2E2D2A; --t-f6f4ee: #141413; --t-fbe1db: #42261F; --t-fce9d6: #3D2A1A; --t-fcefd1: #3A3020; --t-ffffff: #1E1E1C; }
+  .app.dark [stroke="#141413"] { stroke: #F3F1EA; } .app.dark [fill="#141413"] { fill: #F3F1EA; }
+  .app.dark .dayTag { background: rgba(20,20,19,0.55); } .app.dark [style*="rgba(255,255,255,0.85)"] { background: rgba(30,30,28,0.88) !important; } .app.dark [style*="rgba(255,255,255,0.75)"] { background: rgba(30,30,28,0.8) !important; }
+  body { background: #F6F4EE; }
+  body:has(.app.dark) { background: #141413; }
+  @media (prefers-color-scheme: dark) { body:has(.app.light) { background: #F6F4EE; } }
+  .app { color-scheme: light; }
+  .app.dark { color-scheme: dark; }
+  .themeFab { position: fixed; right: 16px; bottom: 16px; z-index: 40; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--t-d9d4c8, #D9D4C8); background: var(--t-ffffff, #FFFFFF); color: var(--t-141413, #141413); font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(20,20,19,0.18); font-family: inherit; }
+</style>
+</helmet>
+
+<div class="app {{themeCls}}" style="max-width: 1100px; margin: 0 auto; padding: 40px 32px 72px; display: flex; flex-direction: column; gap: 24px; color: var(--t-141413);">
+  <button class="themeFab" onClick="{{cycleTheme}}" aria-label="{{themeAria}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>{{themeLabel}}</button>
+
+  <!-- Top bar -->
+  <div style="display: flex; align-items: center; justify-content: space-between;">
+    <div style="display: flex; align-items: center; gap: 10px;">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.5" stroke="#141413" stroke-width="1.6"/>
+        <path d="M15.3 8.7 L12.8 12.8 L9 15.3 L11.5 11.2 Z" fill="#D9735C"/>
+      </svg>
+      <span style="font-size: 20px; font-weight: 700; letter-spacing: -0.01em;">Whenture</span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 12px;">
+      <button class="iconBtn" aria-label="Search destinations">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" stroke="#141413" stroke-width="1.8"/>
+          <line x1="21" y1="21" x2="16.2" y2="16.2" stroke="#141413" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button class="iconBtn" aria-label="Your profile">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="8.3" r="3.3" stroke="#141413" stroke-width="1.8"/>
+          <path d="M5 19.5c1.4-3.3 4-5 7-5s5.6 1.7 7 5" stroke="#141413" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Trip within a month -->
+  <div class="soonBanner" role="region" aria-label="Upcoming trip">
+    <div style="flex: 1 1 280px; min-width: 0;">
+      <div style="font-size: 12px; font-weight: 700; color: #C9C3B6; text-transform: uppercase; letter-spacing: 0.06em;">In 24 days</div>
+      <div style="font-size: 20px; font-weight: 700; margin-top: 2px;">Prague · Tue, Mar 12 to Sun, Mar 17</div>
+      <div style="font-size: 13px; color: #E5E1D8; margin-top: 4px;">3 of 6 prep items done · next: check your transit passes are still active</div>
+    </div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <a class="soonBtn" href="Prep.dc.html">Trip prep</a>
+      <a class="soonGhost" href="Plan.dc.html">Itinerary</a>
+    </div>
+  </div>
+
+  <!-- Headline -->
+  <div>
+    <h1 style="margin: 0 0 6px; font-size: 30px; font-weight: 700; letter-spacing: -0.01em;">Good time to go</h1>
+    <p style="margin: 0; font-size: 15px; color: var(--t-6b6a66);">Your shortlist, scored month by month. Tap any month to open its price calendar.</p>
+  </div>
+
+  <!-- Prompt -->
+  <div style="background: var(--t-ffffff); border: 1px solid var(--t-e5e1d8); border-radius: 16px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;">
+    <label for="yearPrompt" class="promptLabel">Ask Whenture</label>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <input id="yearPrompt" class="promptInput" type="text" placeholder="Where or when should we go next?">
+      <button class="primaryBtn" onClick="{{ask}}">Ask</button>
+    </div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+      <span style="font-size: 12.5px; color: var(--t-6b6a66);">Try:</span>
+      <button class="exChip" onClick="{{ask}}">I just want to go somewhere new without spending too much</button>
+    </div>
+
+    <sc-if value="{{asked}}" hint-placeholder-val="{{false}}">
+      <div style="display: flex; flex-direction: column; gap: 10px; background: var(--t-f6f4ee); border-radius: 12px; padding: 14px 16px;">
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <span class="newPill">New to you</span>
+          <span style="font-size: 17px; font-weight: 700;">Seoul, mid-March · 5 nights</span>
+        </div>
+        <p style="margin: 0; font-size: 14px; color: var(--t-44433e); line-height: 1.5;">You haven't been to Seoul, and mid-March is the cheapest good window among the places you haven't visited: about ₱80K for 2 with your preferred airlines and 4★ hotels. Cold but dry, and ahead of the April cherry blossom crowds. It's now at the top of your year view.</p>
+        <ul style="margin: 0; padding-left: 18px; font-size: 13px; color: var(--t-55544f); line-height: 1.6;">
+          <li>"Somewhere new": skipped Shenzhen, Busan and Kuala Lumpur, which you've already been to</li>
+          <li>"Without spending too much": ranked by trip total, not flight price alone</li>
+          <li>5 nights: a typical length for one city, pre-filled on the next screen</li>
+        </ul>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <a class="primaryBtn" href="Month.dc.html">See March dates</a>
+          <button class="ghostBtn" onClick="{{clearAsk}}">Clear</button>
+        </div>
+      </div>
+    </sc-if>
+  </div>
+
+  <!-- Legend -->
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 13px; color: var(--t-44433e);">
+    <span><span class="legendDot" style="background: var(--t-2f6f52);"></span>Good time to go</span>
+    <span><span class="legendDot" style="background: var(--t-e7b23d);"></span>Okay, mixed</span>
+    <span><span class="legendDot" style="background: var(--t-d9735c);"></span>Avoid: crowds or price</span>
+    <span style="margin-left: auto; display: inline-flex; align-items: center; gap: 16px;">
+      <button class="switchRow" role="switch" aria-checked="{{showLocal}}" onClick="{{toggleLocal}}">
+        <span class="switch {{localCls}}" aria-hidden="true"><span class="knob" style="{{localKnob}}"></span></span>
+        Show local
+      </button>
+      <span style="color: var(--t-8a887f);">Today: {{todayLabel}}</span>
+    </span>
+  </div>
+
+  <!-- Year grid -->
+  <div style="border: 1px solid var(--t-e5e1d8); border-radius: 16px; background: var(--t-ffffff); max-height: 460px; overflow-y: auto;">
+    <div style="display: grid; grid-template-columns: 180px repeat(12, minmax(30px, 1fr)); column-gap: 8px; row-gap: 16px; padding: 18px 22px 22px;">
+
+      <div class="headSpacer"></div>
+      <sc-for list="{{monthLabels}}" as="m" hint-placeholder-count="12">
+        <div class="monthLabel {{m.cls}}">{{m.label}}</div>
+      </sc-for>
+
+      <sc-for list="{{destinations}}" as="dest" hint-placeholder-count="5">
+        <div style="display: contents;">
+          <div style="padding-right: 10px; display: flex; flex-direction: column; justify-content: center;">
+            <div class="destName">{{dest.name}}</div>
+            <div class="destSub">{{dest.subtitle}}</div>
+          </div>
+          <sc-for list="{{dest.months}}" as="cell" hint-placeholder-count="12">
+            <a class="cell {{cell.cls}}" href="Month.dc.html" aria-label="{{cell.aria}}"></a>
+          </sc-for>
+        </div>
+      </sc-for>
+
+    </div>
+  </div>
+
+  <p style="margin: 0; font-size: 12.5px; color: var(--t-8a887f); font-style: italic;">Scroll for more destinations on your shortlist; the month header stays pinned. Scoring starts from curated seasonal notes, then upgrades to live fare and hotel data.</p>
+
+  <!-- Your trips -->
+  <div style="display: flex; flex-direction: column; gap: 14px; margin-top: 8px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+      <h2 style="margin: 0; font-size: 20px; font-weight: 700;">Your trips</h2>
+      <div style="display: flex; gap: 6px;" role="group" aria-label="Which trips">
+        <sc-for list="{{tripTabs}}" as="t" hint-placeholder-count="2">
+          <button class="tabBtn {{t.cls}}" aria-pressed="{{t.on}}" onClick="{{t.pick}}">{{t.label}}</button>
+        </sc-for>
+      </div>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px;">
+      <sc-for list="{{trips}}" as="tr" hint-placeholder-count="3">
+        <a class="tripCard" href="{{tr.href}}">
+          <span style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <span class="tripPill {{tr.pillCls}}">{{tr.pill}}</span>
+            <sc-if value="{{tr.hasVisit}}" hint-placeholder-val="{{false}}"><span class="tripPill visit">{{tr.visit}}</span></sc-if>
+          </span>
+          <span style="font-size: 16px; font-weight: 700;">{{tr.name}}</span>
+          <span style="font-size: 13px; color: var(--t-55544f);">{{tr.when}}</span>
+          <span style="font-size: 12.5px; color: var(--t-6b6a66);">{{tr.note}}</span>
+        </a>
+      </sc-for>
+    </div>
+    <p style="margin: 0; font-size: 12.5px; color: var(--t-8a887f);">{{tripsFoot}}</p>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+
+    const monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    this.todayIndex = 10;
+    this.todayLabel = monthNames[this.todayIndex];
+
+    this.monthLabels = monthNames.map((label, i) => ({
+      label,
+      cls: i === this.todayIndex ? 'today' : ''
+    }));
+
+    const raw = [
+      {
+        name: 'Seoul · Jeonju · Gyeongju',
+        subtitle: 'Best: Nov–Feb · avoid Jul–Sep',
+        scores: ['good','good','ok','bad','ok','ok','bad','bad','bad','good','good','ok'],
+        notes: [
+          'Quieter right after the New Year rush, fares soften.',
+          'Quiet and mild, with softer fares before the spring rush.',
+          'Cherry blossom pulls crowds and hotel rates up.',
+          'Peak blossom crowds, highest hotel rates of the year.',
+          'Holiday crowds early in the month.',
+          'Rainy season starts, humidity climbs.',
+          'Peak heat and humidity, summer travel surge.',
+          'Hottest month, domestic travel at its peak.',
+          'Typhoon season, real flight disruption risk.',
+          'Comfortable and dry, before autumn crowds peak.',
+          'Year-End Seat Sale window, autumn foliage, still mild.',
+          'Good flight deals but holiday crowds return late month.'
+        ]
+      },
+      {
+        name: 'Busan',
+        subtitle: 'Best: Oct–Dec, Mar · avoid Jun–Aug',
+        scores: ['ok','bad','good','ok','ok','bad','bad','bad','ok','good','good','good'],
+        notes: [
+          'Cooling down, decent fares, light holiday crowding.',
+          'Lunar New Year closures and citywide crowds.',
+          'Mild and dry, a genuinely good shoulder month.',
+          'Pleasant but shoulder-season pricing creeps up.',
+          'Humidity building before the rainy season.',
+          'Plum rain season, high humidity.',
+          'Typhoon season peaks.',
+          'Still typhoon season, hot and humid.',
+          'Settling down, good value starting mid-month.',
+          'Comfortable weather, strong fare value.',
+          'Comfortable weather, strong fare value.',
+          'Reasonable fares and mild weather, a solid pick.'
+        ]
+      },
+      {
+        name: 'Shenzhen',
+        subtitle: 'Best: Oct–Apr · avoid Jun–Aug',
+        scores: ['good','ok','good','good','ok','bad','bad','bad','ok','good','good','ok'],
+        notes: [
+          'Cool, dry, and clear. Prime hiking and trail running weather.',
+          'Lunar New Year crowds and some closures.',
+          'Mild and clear, great running weather.',
+          'Still comfortable before humidity builds.',
+          'Humidity climbing, afternoon showers begin.',
+          'Typhoon season starts, hot and humid.',
+          'Peak heat and humidity.',
+          'Still peak typhoon season.',
+          'Cooling off, humidity easing.',
+          'Ideal weather, the best window here.',
+          'Ideal weather, the best window here.',
+          'Good weather but Christmas/New Year crowds and prices climb.'
+        ]
+      },
+      {
+        name: 'Auckland · Queenstown',
+        subtitle: 'Best: Mar–Apr, Jun–Jul · avoid Dec–Jan',
+        scores: ['bad','ok','good','good','ok','good','good','ok','ok','ok','ok','bad'],
+        notes: [
+          'Peak summer, highest prices of the year.',
+          'Still summer pricing, easing slightly.',
+          'Autumn: mild and a genuine shoulder-season value.',
+          'Autumn continues, comfortable and good value.',
+          'Cooling into winter, fares start to ease.',
+          'Quiet season, fewer crowds. Winter is the point.',
+          'Deep winter, fewer crowds, fares stay reasonable.',
+          'Late winter, still good value.',
+          'Spring starting, prices begin to firm up.',
+          'Spring, pleasant but prices climbing.',
+          'Late spring, approaching summer pricing.',
+          'Peak summer and Christmas, steep price climb.'
+        ]
+      },
+      {
+        name: 'Kuala Lumpur',
+        subtitle: 'Best: Oct–Nov, Mar–Apr · avoid Sep, Dec',
+        scores: ['good','ok','good','good','ok','ok','ok','ok','bad','good','good','bad'],
+        notes: [
+          'Good value right after the New Year rush.',
+          'Lunar New Year crowds, fares firm up.',
+          'Comfortable and good value.',
+          'Comfortable and good value.',
+          'Warm and humid, otherwise unremarkable.',
+          'Warm and humid, otherwise unremarkable.',
+          'Warm and humid, otherwise unremarkable.',
+          'Warm and humid, otherwise unremarkable.',
+          'F1 Grand Prix weekend: hotel rates spike hardest of the year.',
+          'Comfortable, strong value right after F1.',
+          'Comfortable, strong value before holidays.',
+          'Year-end holiday peak, steep hotel pricing.'
+        ]
+      }
+    ];
+
+    const build = (d) => ({
+      name: d.name,
+      subtitle: d.subtitle,
+      months: d.scores.map((score, i) => {
+        const note = d.notes[i];
+        const scoreLabel = score === 'good' ? 'Good time to go' : (score === 'ok' ? 'Okay, mixed' : 'Avoid: crowds or price');
+        const isToday = i === this.todayIndex;
+        const isPick = d.pick === i;
+        return {
+          cls: score + (isToday ? ' today' : '') + (isPick ? ' pickRing' : ''),
+          aria: d.name + ', ' + monthNames[i] + ': ' + scoreLabel + '. ' + note + (isPick ? ' Suggested from your question.' : '')
+        };
+      })
+    });
+    this.destinations = raw.map(build);
+    this.seoul = build({
+      name: 'Seoul',
+      subtitle: 'New to you · best: Mar, May, Sep–Oct',
+      pick: 2,
+      scores: ['bad','ok','good','ok','good','ok','bad','bad','good','good','ok','bad'],
+      notes: [
+        'Deep winter, often below freezing.',
+        'Still cold; Lunar New Year crowds early in the month.',
+        'Cheapest good window: cold but dry, before blossom season.',
+        'Cherry blossoms: lovely, but crowds and prices climb.',
+        'Mild and green, a strong shoulder month.',
+        'Warming up; the rainy season starts late in the month.',
+        'Monsoon season, hot and humid.',
+        'Hottest month, peak domestic holidays.',
+        'Clear and mild; check the Chuseok holiday dates.',
+        'Autumn colors, prime running weather.',
+        'Cooling fast, good fares.',
+        'Cold, plus year-end holiday pricing.'
+      ]
+    });
+
+    this.locals = [
+      build({
+        name: 'Galway', subtitle: 'Local · been once · best: Jan–Mar',
+        scores: ['good','good','good','ok','ok','ok','bad','bad','bad','ok','ok','ok'],
+        notes: [
+          'Dry and calm seas after the holidays.',
+          'Dry season, clear water for island hopping.',
+          'Still dry, before Holy Week crowds.',
+          'Hot, and Holy Week fills boats and resorts.',
+          'Hottest month; calm seas, fewer crowds after Holy Week.',
+          'Rains start; some boat tours get cancelled.',
+          'Typhoon season, rough seas.',
+          'Typhoon season, rough seas.',
+          'Still stormy; flight cancellations more likely.',
+          'Rains easing, prices still low.',
+          'Shoulder season, good value.',
+          'Holiday crowds and peak prices late in the month.'
+        ]
+      }),
+      build({
+        name: 'Dingle', subtitle: 'Local · new to you · best: Mar–May, Sep–Oct',
+        scores: ['bad','ok','good','good','good','ok','ok','ok','good','good','ok','bad'],
+        notes: [
+          'Wettest stretch on this side of the country.',
+          'Still rainy, but clearing toward the end.',
+          'Dry and sunny, quiet before summer.',
+          'Peak dry season; Holy Week busy.',
+          'Dry, warm, good value after Holy Week.',
+          'Mixed weather, fewer people.',
+          'Mixed weather, fewer people.',
+          'Surf picking up, mixed weather.',
+          'Surf season starts: the island at its best.',
+          'Surf season, still good weather.',
+          'Rains return.',
+          'Rainy, plus holiday prices.'
+        ]
+      }),
+      build({
+        name: 'Kilkenny', subtitle: 'Local · best: Nov, Jan',
+        scores: ['good','ok','ok','bad','bad','ok','bad','bad','ok','ok','good','ok'],
+        notes: [
+          'Coolest month, after the holiday rush.',
+          'Panagbenga flower festival: fun, but crowded.',
+          'Pleasant, getting busier.',
+          'Holy Week and summer crowds, heavy traffic up.',
+          'Peak summer crowds.',
+          'Rains start, crowds thin out.',
+          'Typhoon season, landslide risk on the roads up.',
+          'Typhoon season, landslide risk on the roads up.',
+          'Rains easing.',
+          'Cool and quieter.',
+          'Cool, clear and calm: the sweet spot.',
+          'Holiday crowds late in the month.'
+        ]
+      })
+    ];
+    this.state = { asked: false, tripTab: 'upcoming', showLocal: false };
+    this.tripLists = {
+      upcoming: [
+        { name: 'Prague', when: 'Mar 12 to 17, 2030 · 5 nights', note: 'Lufthansa · old town walk, river cruise and goulash', pill: 'Booked', pillCls: 'booked', visit: '2nd visit', href: 'Prep.dc.html' },
+        { name: 'Lisbon · Porto · Faro', when: 'Apr 17 to 27, 2030 · 10 nights', note: 'TAP open-jaw · first business class', pill: 'Planning', pillCls: 'planning', visit: '', href: 'Plan.dc.html' },
+        { name: 'Cape Town · Durban', when: 'Sep 17 to 27, 2030 · 10 nights', note: 'Milestone trip, off season on purpose', pill: 'Idea', pillCls: 'idea', visit: '', href: 'Month.dc.html' }
+      ],
+      past: [
+        { name: 'Madeira', when: 'Jun 2029', note: 'Island trip', pill: 'Past', pillCls: 'planning', visit: '', href: 'Plan.dc.html' },
+        { name: 'Edinburgh', when: 'Apr 2029', note: 'Pentland Hills hike, Leith run day', pill: 'Past', pillCls: 'planning', visit: '3rd trip here', href: 'Plan.dc.html' },
+        { name: 'Oslo', when: 'Oct 2028', note: 'Marathon weekend and a Nordmarka run', pill: 'Past', pillCls: 'planning', visit: '', href: 'Plan.dc.html' },
+        { name: 'Edinburgh', when: 'Jun 2028', note: 'Coffee, trails, the usual favorites', pill: 'Past', pillCls: 'planning', visit: '2nd trip here', href: 'Plan.dc.html' },
+        { name: 'Edinburgh', when: 'Nov 2027', note: 'First time in a favorite city', pill: 'Past', pillCls: 'planning', visit: '', href: 'Plan.dc.html' },
+        { name: 'Morocco', when: 'Jun 2027', note: 'Marrakesh, Fes, Chefchaouen, Essaouira', pill: 'Past', pillCls: 'planning', visit: '', href: 'Plan.dc.html' },
+        { name: 'Peru', when: 'Dec 2026', note: 'Sacred Valley in a small shared van', pill: 'Past', pillCls: 'planning', visit: '', href: 'Plan.dc.html' }
+      ]
+    };
+  }
+
+  renderValsBase() {
+    const asked = this.state.asked;
+    const tt = this.state.tripTab;
+    const tabDefs = [{ id: 'upcoming', label: 'Upcoming' }, { id: 'past', label: 'Past' }];
+    return {
+      tripTabs: tabDefs.map((t) => ({ label: t.label, on: t.id === tt, cls: t.id === tt ? 'on' : '', pick: () => this.setState({ tripTab: t.id }) })),
+      trips: this.tripLists[tt].map((x) => Object.assign({}, x, { hasVisit: !!x.visit })),
+      tripsFoot: tt === 'past'
+        ? 'Past trips feed "places you’ve been", visit markers, and how your estimates compare with what you actually spent.'
+        : 'A trip gets a banner at the top of this page once it’s a month away.',
+      monthLabels: this.monthLabels,
+      destinations: (asked ? [this.seoul] : []).concat(this.destinations, this.state.showLocal ? this.locals : []),
+      showLocal: this.state.showLocal,
+      localCls: this.state.showLocal ? 'on' : 'off',
+      localKnob: this.state.showLocal ? 'left: 19px;' : 'left: 3px;',
+      toggleLocal: () => this.setState({ showLocal: !this.state.showLocal }),
+      todayLabel: this.todayLabel,
+      asked: asked,
+      ask: () => this.setState({ asked: true }),
+      clearAsk: () => this.setState({ asked: false })
+    };
+  }
+  renderVals() {
+    const v = this.renderValsBase();
+    const t = (this.state && this.state.theme) || 'auto';
+    const next = { auto: 'dark', dark: 'light', light: 'auto' }[t];
+    const label = { auto: 'Theme: Auto', dark: 'Theme: Dark', light: 'Theme: Light' }[t];
+    return Object.assign(v, {
+      themeCls: t === 'auto' ? '' : t,
+      themeLabel: label,
+      themeAria: label + '. Tap to switch',
+      cycleTheme: () => this.setState({ theme: next })
+    });
+  }
+}
+</script>
+</body>
+</html>

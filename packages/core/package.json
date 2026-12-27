@@ -1,0 +1,28 @@
+{
+  "name": "@whenture/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./permissions": "./src/permissions.ts",
+    "./walking-estimate": "./src/walking-estimate.ts",
+    "./map-links": "./src/map-links.ts",
+    "./sort-keys": "./src/sort-keys.ts",
+    "./cost-categories": "./src/cost-categories.ts",
+    "./budget": "./src/budget.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@whenture/config": "workspace:*",
+    "rolldown": "1.3.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0",
+    "yaml": "2.9.1",
+    "zod": "^4.6.7"
+  }
+}

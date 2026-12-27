@@ -1,0 +1,1 @@
+ALTER TYPE "app"."booking_type" ADD VALUE 'restaurant' BEFORE 'activity';

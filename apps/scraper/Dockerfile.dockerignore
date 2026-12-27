@@ -1,0 +1,15 @@
+**/node_modules
+**/dist
+**/.turbo
+**/.venv
+**/__pycache__
+.git
+**/.git
+.env
+.env.*
+pg
+raw
+backups
+docs
+bench
+apps/analytics

@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings and Alerts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+  body { margin: 0; background: var(--t-f6f4ee); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  button { font-family: inherit; }
+  a { color: var(--t-44433e); } a:hover { color: var(--t-141413); }
+  .card { background: var(--t-ffffff); border: 1px solid var(--t-e5e1d8); border-radius: 16px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; box-sizing: border-box; }
+  .sectionLabel { font-size: 12px; font-weight: 700; color: var(--t-6b6a66); text-transform: uppercase; letter-spacing: 0.06em; }
+  .h { font-size: 17px; font-weight: 700; color: var(--t-141413); }
+  .sub { font-size: 12.5px; color: var(--t-6b6a66); margin-top: 2px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+  .switch { width: 44px; height: 26px; border-radius: 999px; border: none; padding: 0; position: relative; cursor: pointer; flex-shrink: 0; }
+  .switch.on { background: var(--t-2f6f52); }
+  .switch.off { background: var(--t-c9c3b6); }
+  .knob { position: absolute; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #FFFFFE; box-shadow: 0 1px 2px rgba(20,20,19,0.25); }
+  .valBtn { min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--t-d9d4c8); background: var(--t-ffffff); font-size: 13px; font-weight: 600; color: var(--t-141413); cursor: pointer; white-space: nowrap; }
+  .pill { display: inline-flex; align-items: center; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .pill.cheaper { color: var(--t-1f5b3f); background: var(--t-dcefe3); }
+  .pill.costlier { color: var(--t-9b3b27); background: var(--t-fae2db); }
+  .pill.muted { color: var(--t-44433e); background: var(--t-eae6dc); }
+  .alert { display: flex; gap: 12px; align-items: flex-start; border-radius: 12px; padding: 14px 16px; }
+  .alert.warn { background: var(--t-fae2db); }
+  .alert.caution { background: var(--t-fbf0d6); }
+  .primary { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: none; border-radius: 10px; background: var(--t-141413); color: var(--t-ffffff); font-size: 13.5px; font-weight: 700; cursor: pointer; }
+  .ghostBtn { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--t-d9d4c8); background: var(--t-ffffff); font-size: 13.5px; font-weight: 600; color: var(--t-141413); cursor: pointer; }
+  .kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 12px; font-size: 13.5px; }
+  .kv span:nth-child(odd) { color: var(--t-6b6a66); }
+  .visit { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: var(--t-8a4b12); background: var(--t-fce9d6); padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+  .visitRow { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; }
+
+  /* Theme tokens: light by default, dark when the system asks for it or the user picks it */
+  .app { --t-141413: #141413; --t-1f5b3f: #1F5B3F; --t-2f6f52: #2F6F52; --t-44433e: #44433E; --t-55544f: #55544F; --t-6b6a66: #6B6A66; --t-8a4b12: #8A4B12; --t-9b3b27: #9B3B27; --t-c9c3b6: #C9C3B6; --t-d9d4c8: #D9D4C8; --t-dcefe3: #DCEFE3; --t-e5e1d8: #E5E1D8; --t-e9e5da: #E9E5DA; --t-eae6dc: #EAE6DC; --t-f6f4ee: #F6F4EE; --t-fae2db: #FAE2DB; --t-fbf0d6: #FBF0D6; --t-fce9d6: #FCE9D6; --t-ffffff: #FFFFFF; }
+  @media (prefers-color-scheme: dark) {
+  .app:not(.light) { --t-141413: #F3F1EA; --t-1f5b3f: #9FD6B7; --t-2f6f52: #4E9A76; --t-44433e: #D6D2C8; --t-55544f: #C4C0B6; --t-6b6a66: #A9A59B; --t-8a4b12: #F2B57E; --t-9b3b27: #F0A08C; --t-c9c3b6: #57544E; --t-d9d4c8: #4A4844; --t-dcefe3: #1F3A2D; --t-e5e1d8: #3A3936; --t-e9e5da: #2E2D2A; --t-eae6dc: #33322F; --t-f6f4ee: #141413; --t-fae2db: #42261F; --t-fbf0d6: #3A3020; --t-fce9d6: #3D2A1A; --t-ffffff: #1E1E1C; }
+  .app:not(.light) [stroke="#141413"] { stroke: #F3F1EA; } .app:not(.light) [fill="#141413"] { fill: #F3F1EA; }
+  .app:not(.light) [stroke="#7A5200"] { stroke: #F0C878; } .app:not(.light) [fill="#7A5200"] { fill: #F0C878; }
+  .app:not(.light) [stroke="#8A887F"] { stroke: #9C988F; } .app:not(.light) [fill="#8A887F"] { fill: #9C988F; }
+  .app:not(.light) [stroke="#9B3B27"] { stroke: #F0A08C; } .app:not(.light) [fill="#9B3B27"] { fill: #F0A08C; }
+  .app:not(.light) .dayTag { background: rgba(20,20,19,0.55); } .app:not(.light) [style*="rgba(255,255,255,0.85)"] { background: rgba(30,30,28,0.88) !important; } .app:not(.light) [style*="rgba(255,255,255,0.75)"] { background: rgba(30,30,28,0.8) !important; }
+  body:not(:has(.app.light)) { background: #141413; }
+  }
+  .app.dark { --t-141413: #F3F1EA; --t-1f5b3f: #9FD6B7; --t-2f6f52: #4E9A76; --t-44433e: #D6D2C8; --t-55544f: #C4C0B6; --t-6b6a66: #A9A59B; --t-8a4b12: #F2B57E; --t-9b3b27: #F0A08C; --t-c9c3b6: #57544E; --t-d9d4c8: #4A4844; --t-dcefe3: #1F3A2D; --t-e5e1d8: #3A3936; --t-e9e5da: #2E2D2A; --t-eae6dc: #33322F; --t-f6f4ee: #141413; --t-fae2db: #42261F; --t-fbf0d6: #3A3020; --t-fce9d6: #3D2A1A; --t-ffffff: #1E1E1C; }
+  .app.dark [stroke="#141413"] { stroke: #F3F1EA; } .app.dark [fill="#141413"] { fill: #F3F1EA; }
+  .app.dark [stroke="#7A5200"] { stroke: #F0C878; } .app.dark [fill="#7A5200"] { fill: #F0C878; }
+  .app.dark [stroke="#8A887F"] { stroke: #9C988F; } .app.dark [fill="#8A887F"] { fill: #9C988F; }
+  .app.dark [stroke="#9B3B27"] { stroke: #F0A08C; } .app.dark [fill="#9B3B27"] { fill: #F0A08C; }
+  .app.dark .dayTag { background: rgba(20,20,19,0.55); } .app.dark [style*="rgba(255,255,255,0.85)"] { background: rgba(30,30,28,0.88) !important; } .app.dark [style*="rgba(255,255,255,0.75)"] { background: rgba(30,30,28,0.8) !important; }
+  body { background: #F6F4EE; }
+  body:has(.app.dark) { background: #141413; }
+  @media (prefers-color-scheme: dark) { body:has(.app.light) { background: #F6F4EE; } }
+  .app { color-scheme: light; }
+  .app.dark { color-scheme: dark; }
+  .themeFab { position: fixed; right: 16px; bottom: 16px; z-index: 40; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--t-d9d4c8, #D9D4C8); background: var(--t-ffffff, #FFFFFF); color: var(--t-141413, #141413); font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(20,20,19,0.18); font-family: inherit; }
+</style>
+</helmet>
+
+<div class="app {{themeCls}}" style="max-width: 1100px; margin: 0 auto; padding: 28px 32px 64px; display: flex; flex-direction: column; gap: 20px; color: var(--t-141413);">
+  <button class="themeFab" onClick="{{cycleTheme}}" aria-label="{{themeAria}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>{{themeLabel}}</button>
+
+  <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+    <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
+      <a href="Plan.dc.html" style="display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; text-decoration: none; min-height: 44px;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Back to trip
+      </a>
+      <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700;">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="#141413" stroke-width="1.6"/><path d="M15.3 8.7 L12.8 12.8 L9 15.3 L11.5 11.2 Z" fill="#D9735C"/></svg>
+        Whenture
+      </span>
+    </div>
+  </div>
+
+  <div>
+    <h1 style="margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.01em;">Settings and alerts</h1>
+    <p style="margin: 6px 0 0; font-size: 15px; color: var(--t-6b6a66);">Your defaults, plus the alerts and comparisons the trip screens can show.</p>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 20px; align-items: start;">
+
+    <!-- Settings -->
+    <div class="card">
+      <span class="sectionLabel">Settings</span>
+      <div class="row">
+        <div><div style="font-size: 14px; font-weight: 600;">Compare flights with your usual</div><div class="sub">Only when you've flown the same route before</div></div>
+        <button class="switch {{flightCls}}" role="switch" aria-checked="{{cmpFlights}}" aria-label="Compare flights with your usual" onClick="{{toggleFlights}}"><span class="knob" style="{{flightKnob}}"></span></button>
+      </div>
+      <div class="row">
+        <div><div style="font-size: 14px; font-weight: 600;">Compare hotels with your usual</div><div class="sub">Same area and a similar class only, so a 5★ splurge isn't compared to your usual 4★</div></div>
+        <button class="switch {{hotelCls}}" role="switch" aria-checked="{{cmpHotels}}" aria-label="Compare hotels with your usual" onClick="{{toggleHotels}}"><span class="knob" style="{{hotelKnob}}"></span></button>
+      </div>
+      <div class="row">
+        <div><div style="font-size: 14px; font-weight: 600;">How you eat on trips</div><div class="sub">Sets the starting food estimate on every trip</div></div>
+        <button class="valBtn">Usual</button>
+      </div>
+      <div class="row">
+        <div><div style="font-size: 14px; font-weight: 600;">Your pace</div><div class="sub">Easy 8 hrs, Usual 11 hrs or Packed 14 hrs a day. Sets when a day shows as full or packed; each trip can override it</div></div>
+        <button class="valBtn">Usual · 11 hrs</button>
+      </div>
+      <div class="row">
+        <div><div style="font-size: 14px; font-weight: 600;">Walking per day</div><div class="sub">Caps walking between stops; longer walks become a train or taxi suggestion. On a group trip, the gentlest traveler's settings win</div></div>
+        <button class="valBtn">No limit</button>
+      </div>
+      <div class="row">
+        <div><div style="font-size: 14px; font-weight: 600;">Currency cushion</div><div class="sub">Added on top of the 30-day high rate so estimates don't come in low</div></div>
+        <button class="valBtn">2%</button>
+      </div>
+      <div class="row">
+        <div><div style="font-size: 14px; font-weight: 600;">Appearance</div><div class="sub">Auto follows your phone or computer's light and dark setting</div></div>
+        <button class="valBtn" onClick="{{cycleTheme}}">{{themeLabel}}</button>
+      </div>
+      <div class="row">
+        <div><div style="font-size: 14px; font-weight: 600;">Booking inbox</div><div class="sub">Forward confirmations here; we read them and add them to the right trip</div></div>
+        <button class="valBtn">trips@[your-domain]</button>
+      </div>
+    </div>
+
+    <!-- Usual comparison examples -->
+    <div class="card">
+      <span class="sectionLabel">Compared with your usual · Shenzhen example</span>
+      <div style="display: flex; flex-direction: column; gap: 4px;">
+        <div class="row" style="align-items: flex-start;">
+          <div><div style="font-size: 14px; font-weight: 600;">Flights · Aer Lingus, Dublin → Shenzhen</div><div class="sub">Round trip for 2</div></div>
+          <div style="font-weight: 700; white-space: nowrap;">₱[PRICE]</div>
+        </div>
+        <sc-if value="{{cmpFlights}}" hint-placeholder-val="{{true}}">
+          <div><span class="pill cheaper">12% cheaper than your usual on this route</span></div>
+        </sc-if>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 4px;">
+        <div class="row" style="align-items: flex-start;">
+          <div><div style="font-size: 14px; font-weight: 600;">Hotel · 4★ boutique, Sheung Wan</div><div class="sub">Per night</div></div>
+          <div style="font-weight: 700; white-space: nowrap;">₱[PRICE]</div>
+        </div>
+        <sc-if value="{{cmpHotels}}" hint-placeholder-val="{{true}}">
+          <div><span class="pill costlier">8% costlier than your usual 4★ stays in this area</span></div>
+        </sc-if>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 4px;">
+        <div class="row" style="align-items: flex-start;">
+          <div><div style="font-size: 14px; font-weight: 600;">Hotel · 5★ harbour-view, Tsim Sha Tsui</div><div class="sub">Per night</div></div>
+          <div style="font-weight: 700; white-space: nowrap;">₱[PRICE]</div>
+        </div>
+        <div><span class="pill muted">Not compared: a class above your usual stays</span></div>
+      </div>
+      <div class="sub">With comparisons off, the pills disappear and nothing else changes.</div>
+    </div>
+
+    <!-- Booking import -->
+    <div class="card">
+      <span class="sectionLabel">Booking read from a forwarded email</span>
+      <div class="kv">
+        <span>From</span><span>TAP booking confirmation</span>
+        <span>Flight</span><span>Dublin → Lisbon, Wed, Apr 17</span>
+        <span>Passengers</span><span>2 adults</span>
+        <span>Paid</span><span>₱[ACTUAL PRICE]</span>
+        <span>Trip</span><span>Portugal, April 2030 (matched by dates)</span>
+      </div>
+      <div class="sub">Swaps the flight estimate on the trip budget for this actual price.</div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button class="primary">Confirm</button>
+        <button class="ghostBtn">Edit details</button>
+        <button class="ghostBtn">Wrong trip</button>
+      </div>
+    </div>
+
+    <!-- Visit markers -->
+    <div class="card">
+      <span class="sectionLabel">Places you keep coming back to · sample counts</span>
+      <div style="display: flex; gap: 14px; align-items: flex-start; border: 1px solid var(--t-e5e1d8); border-radius: 12px; padding: 12px;">
+        <span style="width: 72px; height: 72px; border-radius: 10px; background: var(--t-e9e5da); flex-shrink: 0; display: flex; align-items: center; justify-content: center;" role="img" aria-label="Photo placeholder: Ember Roastery">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" stroke="#8A887F" stroke-width="1.6"/><path d="M3 16l5-5 4 4 3-3 6 6" stroke="#8A887F" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        </span>
+        <div style="flex: 1; min-width: 0;">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--t-55544f);">Coffee</span>
+            <span class="visit">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="#C2662D"/></svg>
+              3rd visit
+            </span>
+          </div>
+          <div style="font-size: 15px; font-weight: 700; margin-top: 4px;">Ember Roastery</div>
+          <div style="font-size: 12.5px; color: var(--t-6b6a66); margin-top: 2px;">Last here: [month, year] · your usual: [order]</div>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <div class="visitRow"><span>Bakehouse</span><span class="visit">6th visit · practically regulars</span></div>
+        <div class="visitRow"><span>Rice Corner</span><span class="visit">4th visit</span></div>
+        <div class="visitRow"><span>Ember Roastery</span><span class="visit">3rd visit</span></div>
+      </div>
+      <div class="sub">Counted from past trips and card transactions at the same place. Shows on any stop you've been to before, and the history is kept per place.</div>
+    </div>
+
+    <!-- Alerts -->
+    <div class="card">
+      <span class="sectionLabel">Alerts</span>
+      <div class="alert warn">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="flex-shrink: 0; margin-top: 1px;"><path d="M12 3l9.5 17h-19L12 3z" stroke="#9B3B27" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v4.5M12 17.5v.5" stroke="#9B3B27" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <div>
+          <div style="font-size: 14px; font-weight: 700; color: var(--t-141413);">Tight connection: 50 min in Frankfurt</div>
+          <div style="font-size: 13px; color: var(--t-44433e); margin-top: 3px; line-height: 1.45;">Dublin → Frankfurt → Lisbon. Under an hour leaves little room for a late arrival or the transfer security check. The next flight out leaves 2 hrs 40 min later.</div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
+            <button class="primary">See the later flight</button>
+            <button class="ghostBtn">Keep this one</button>
+          </div>
+        </div>
+      </div>
+      <div class="alert caution">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="flex-shrink: 0; margin-top: 1px;"><circle cx="12" cy="12" r="9" stroke="#7A5200" stroke-width="1.8"/><path d="M12 7v5l3 2" stroke="#7A5200" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <div>
+          <div style="font-size: 14px; font-weight: 700; color: var(--t-141413);">Packed day: Europa-Park and Phantasialand</div>
+          <div style="font-size: 13px; color: var(--t-44433e); margin-top: 3px; line-height: 1.45;">Each park usually takes 6 hrs or more. With meals, lines and travel, that's about 15 hrs against your usual 11. Split them across two days.</div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
+            <button class="primary">Move Phantasialand to Day 4</button>
+            <button class="ghostBtn">Keep both</button>
+          </div>
+        </div>
+      </div>
+      <div class="alert caution">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="flex-shrink: 0; margin-top: 1px;"><rect x="3" y="6" width="18" height="12" rx="2" stroke="#7A5200" stroke-width="1.8"/><circle cx="12" cy="12" r="2.5" stroke="#7A5200" stroke-width="1.8"/></svg>
+        <div>
+          <div style="font-size: 14px; font-weight: 700; color: var(--t-141413);">Likely cash only</div>
+          <div style="font-size: 13px; color: var(--t-44433e); margin-top: 3px; line-height: 1.45;">Small neighborhood spot with no card logos in recent photos or reviews. Bring some cash to be safe.</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":1180}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { cmpFlights: true, cmpHotels: true };
+  }
+  renderValsBase() {
+    const f = this.state.cmpFlights, h = this.state.cmpHotels;
+    return {
+      cmpFlights: f,
+      cmpHotels: h,
+      flightCls: f ? 'on' : 'off',
+      hotelCls: h ? 'on' : 'off',
+      flightKnob: f ? 'left: 21px;' : 'left: 3px;',
+      hotelKnob: h ? 'left: 21px;' : 'left: 3px;',
+      toggleFlights: () => this.setState({ cmpFlights: !this.state.cmpFlights }),
+      toggleHotels: () => this.setState({ cmpHotels: !this.state.cmpHotels })
+    };
+  }
+  renderVals() {
+    const v = this.renderValsBase();
+    const t = (this.state && this.state.theme) || 'auto';
+    const next = { auto: 'dark', dark: 'light', light: 'auto' }[t];
+    const label = { auto: 'Theme: Auto', dark: 'Theme: Dark', light: 'Theme: Light' }[t];
+    return Object.assign(v, {
+      themeCls: t === 'auto' ? '' : t,
+      themeLabel: label,
+      themeAria: label + '. Tap to switch',
+      cycleTheme: () => this.setState({ theme: next })
+    });
+  }
+}
+</script>
+</body>
+</html>
