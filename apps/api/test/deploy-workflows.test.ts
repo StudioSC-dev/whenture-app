@@ -339,6 +339,8 @@ function uptimeProblems(w: Workflow): string[] {
       problems.push("the check does not ask /healthz and /v1/me");
     if (!/\bif \[ "\$status" != 200 \]/.test(run) || !/\bif \[ "\$status" != 401 \]/.test(run))
       problems.push("the check does not insist on 200 and 401");
+    if (!run.includes(`jq -se 'length == 1 and .[0] == {"ok": true}' "$body"`))
+      problems.push('the check does not insist on one document, {"ok":true}');
     if (check.if !== undefined) problems.push("the check step has a condition");
   }
   problems.push(...noSkippedFailures(w), ...outsideActions(w));
@@ -666,6 +668,9 @@ describe("uptime.yml and backup.yml are scheduled safely", () => {
         ["healthz ok false", { body: '{"ok":false}' }],
         ["healthz extra field", { body: '{"ok":true,"x":1}' }],
         ["healthz not json", { body: "<html>waking up</html>" }],
+        ["healthz two documents, ok false first", { body: '{"ok":false}\n{"ok":true}' }],
+        ["healthz two documents, ok true first", { body: '{"ok":true}{"ok":true}' }],
+        ["healthz empty body", { body: "" }],
         ["me 200", { me: 200 }],
         ["me 403", { me: 403 }],
         ["me 500", { me: 500 }],
@@ -1106,6 +1111,16 @@ describe("each rule fails on a broken copy", () => {
           inputs(w).base_url = { type: "string", default: "https://example.invalid" };
         },
         "base_url does not default to the real address",
+      ],
+      [
+        (w) => {
+          const step = steps(w)[0] as Step;
+          step.run = (step.run ?? "").replace(
+            `jq -se 'length == 1 and .[0] == {"ok": true}'`,
+            `jq -e '. == {"ok": true}'`,
+          );
+        },
+        'the check does not insist on one document, {"ok":true}',
       ],
     ];
     for (const [change, problem] of uptimeCases) {

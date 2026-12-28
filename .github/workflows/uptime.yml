@@ -43,7 +43,8 @@ jobs:
             echo "GET /healthz answered $status, not 200"
             exit 1
           fi
-          if ! jq -e '. == {"ok": true}' "$body" >/dev/null 2>&1; then
+          # Exactly one JSON document, and it is {"ok":true}: a second document can't hide a first.
+          if ! jq -se 'length == 1 and .[0] == {"ok": true}' "$body" >/dev/null 2>&1; then
             echo "GET /healthz did not answer {\"ok\":true}"
             exit 1
           fi
