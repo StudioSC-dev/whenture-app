@@ -1,0 +1,59 @@
+name: uptime
+
+# Checks that the app answers, four times a day and by hand. A scheduled run does nothing until the
+# repository variable WHENTURE_LIVE is true. A failed scheduled run is emailed to the account that
+# last changed the schedule, which must be the owner's.
+# Every 6 hours and no more often: each check keeps the app awake for its cool-down (about 300 s),
+# and checks every few minutes would keep it awake all month and use up the free allowance
+# (docs/adr/0009-hosting.md).
+on:
+  schedule:
+    - cron: "41 2,8,14,20 * * *"
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Address to check, for a manual run only
+        type: string
+        default: https://whenture.studiosc.dev
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name == 'workflow_dispatch' || vars.WHENTURE_LIVE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: GET /healthz answers ok and GET /v1/me without a cookie answers 401
+        env:
+          # A scheduled run always checks the real address; only a manual run can change it.
+          BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.base_url || 'https://whenture.studiosc.dev' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="${BASE_URL%/}"
+          body=$(mktemp)
+          # Each request may take up to 90 s, a wake from zero included.
+          status=$(curl -sS --max-time 90 -o "$body" -w '%{http_code}' "$base/healthz") || {
+            echo "GET /healthz: no answer within 90 s"
+            exit 1
+          }
+          if [ "$status" != 200 ]; then
+            echo "GET /healthz answered $status, not 200"
+            exit 1
+          fi
+          # Exactly one JSON document, and it is {"ok":true}: a second document can't hide a first.
+          if ! jq -se 'length == 1 and .[0] == {"ok": true}' "$body" >/dev/null 2>&1; then
+            echo "GET /healthz did not answer {\"ok\":true}"
+            exit 1
+          fi
+          status=$(curl -sS --max-time 90 -o /dev/null -w '%{http_code}' "$base/v1/me") || {
+            echo "GET /v1/me: no answer within 90 s"
+            exit 1
+          }
+          if [ "$status" != 401 ]; then
+            echo "GET /v1/me without a cookie answered $status, not 401"
+            exit 1
+          fi
+          echo "uptime ok"

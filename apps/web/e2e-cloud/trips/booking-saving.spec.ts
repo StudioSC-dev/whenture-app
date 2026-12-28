@@ -265,19 +265,23 @@ test.describe("the list, saving and roles", () => {
       await page.route(changesPath(id), (route) => route.fulfill({ ...refuse, body }));
       await page.route(unread, (route) => route.abort());
       await page.getByRole("button", { name: button }).click();
-      await expect(page.getByText(/the latest plan could not be loaded/)).toBeVisible();
+      // The failing read is a load: it is tried twice more, after 1 and 3 seconds.
+      await expect(page.getByText(/the latest plan could not be loaded/)).toBeVisible({
+        timeout: 10_000,
+      });
       await expect(page.getByRole("button", { name: button })).toHaveCount(0);
       const methods: string[] = [];
       const count = (request: Request) => methods.push(request.method());
       page.on("request", count);
       const refresh = page.locator("form").getByRole("button", { name: "Refresh" });
       await refresh.click();
-      await expect.poll(() => methods.length).toBe(2);
+      // One read that works, and three tries of the one that fails.
+      await expect.poll(() => methods.length, { timeout: 10_000 }).toBe(4);
       await expect(refresh).toBeVisible();
       await page.unrouteAll({ behavior: "wait" });
       await refresh.click();
       await expect(page.getByRole("button", { name: button })).toBeVisible();
-      expect(methods).toEqual(["GET", "GET", "GET", "GET"]);
+      expect(methods).toEqual(["GET", "GET", "GET", "GET", "GET", "GET"]);
       expect(writes).toHaveLength(1);
       page.off("request", count);
     }

@@ -11,7 +11,10 @@ type Mode = "hold" | "grid" | "empty" | "internal" | "network" | "bad_gateway";
 const INVALID_MONTH_URL = "/destinations/not-a-uuid/month?month=2027-13&origin=MNL&cabin=economy";
 
 async function expectError(page: Page, kind: string) {
-  await expect(page.getByTestId("route-error")).toHaveAttribute("data-error-kind", kind);
+  // A failed load is tried three times (waits of 1 s and 3 s) before the error shows.
+  await expect(page.getByTestId("route-error")).toHaveAttribute("data-error-kind", kind, {
+    timeout: 10_000,
+  });
   await expect(page.getByTestId("year-grid")).toHaveCount(0);
 }
 
@@ -145,7 +148,7 @@ for (const scheme of SCHEMES) {
       await signIn(page, "any-bearer");
       await expectError(page, "internal");
       await page.clock.runFor(RETRY_WINDOW_MS);
-      await expectSettled(requests, 1, page);
+      await expectSettled(requests, 3, page);
       await snap(page, testInfo, "error-internal", scheme);
 
       // A network failure: signed out, offline, then sign in; checked while still offline.
@@ -156,7 +159,7 @@ for (const scheme of SCHEMES) {
         await signIn(page, "any-bearer");
         await expectError(page, "request_error");
         await page.clock.runFor(RETRY_WINDOW_MS);
-        await expectSettled(requests, 1, page);
+        await expectSettled(requests, 3, page);
         expect(requests[0]?.pathname).toBe("/v1/year");
         await snap(page, testInfo, "error-network", scheme);
       } finally {
@@ -169,7 +172,7 @@ for (const scheme of SCHEMES) {
       await signIn(page, "any-bearer");
       await expectError(page, "request_error");
       await page.clock.runFor(RETRY_WINDOW_MS);
-      await expectSettled(requests, 1, page);
+      await expectSettled(requests, 3, page);
       await snap(page, testInfo, "error-bad-gateway", scheme);
     });
   });

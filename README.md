@@ -40,7 +40,7 @@ All rights reserved. The code is published to be read; no licence is granted to 
 
 ## Principles
 
-1. **Provider-agnostic.** Business code depends on interfaces in `packages/ports`; vendor SDKs are imported only inside `packages/adapters`. Standards over vendors: Postgres, S3 API, Web Fetch API, OpenAPI, OpenID Connect and JWT, OpenTelemetry, SMTP and MIME, APNs and Web Push. Hosting providers are not chosen yet; no code assumes one
+1. **Provider-agnostic.** Business code depends on interfaces in `packages/ports`; vendor SDKs are imported only inside `packages/adapters`. Standards over vendors: Postgres, S3 API, Web Fetch API, OpenAPI, OpenID Connect and JWT, OpenTelemetry, SMTP and MIME, APNs and Web Push. Hosting is chosen in `docs/adr/0009-hosting.md`; no code assumes a provider
 2. **Fast and lightweight.** Heavy crunching runs nightly (Python or set-based SQL) into small precomputed tables. A request reads a few rows, does one query per screen where possible, and never loads a large table into memory. Budgets in CI fail the build when a path gets slow (`docs/whenture-code-stack.md`, section 5)
 3. **Timing intelligence first.** Phase 0 is price collection; every day it isn't running is history lost
 4. **Offline on the phone.** The phone reads its own SQLite copy; the server is never on the path of editing an itinerary

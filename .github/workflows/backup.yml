@@ -1,0 +1,94 @@
+name: backup
+
+# The nightly database backup, at 19:17 UTC (03:17 in Manila) and by hand. A scheduled run does
+# nothing until the repository variable WHENTURE_LIVE is true. Runs from a checkout of main in the
+# environment `backup`, whose secrets are the backup login and the backup bucket; nothing else reads
+# them. A failed scheduled run is emailed to the account that last changed the schedule, which must
+# be the owner's. Contract: docs/deploy/backup-restore.md.
+on:
+  schedule:
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.event_name == 'workflow_dispatch' || vars.WHENTURE_LIVE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: backup
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: jdx/mise-action@v2
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: PostgreSQL 18 client tools that check the server certificate
+        # The pg18 wrappers run postgres:18 and pass the PG* settings on. With sslmode=verify-full,
+        # libpq needs root certificates, so this image adds the runner's to the tools' home.
+        run: |
+          dir="$RUNNER_TEMP/pg18-image"
+          mkdir -p "$dir"
+          cp /etc/ssl/certs/ca-certificates.crt "$dir/root.crt"
+          printf 'FROM postgres:18\nCOPY root.crt /root/.postgresql/root.crt\n' > "$dir/Dockerfile"
+          docker build --quiet --tag whenture-pg18-verify "$dir"
+
+      - name: Mask the database host and user in this run's log
+        # GitHub masks a secret only as a whole. pg_dump's last lines, which a failed backup prints,
+        # can name the server or the login on their own, and this repository's run logs are public.
+        # Nothing here prints the URL or its parts, only the mask commands that hide them.
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module -e '
+            let url;
+            try {
+              url = new URL(process.env.BACKUP_DATABASE_URL ?? "");
+            } catch {
+              console.log("the backup database URL does not parse");
+              process.exit(1);
+            }
+            const host = url.hostname;
+            const label = host.split(".")[0] ?? "";
+            const parts = [host, label, label.replace(/-pooler$/, ""), url.username];
+            try {
+              parts.push(decodeURIComponent(url.username));
+            } catch {}
+            if (host === "" || url.username === "") {
+              console.log("the backup database URL has no host or no user");
+              process.exit(1);
+            }
+            for (const part of new Set(parts)) if (part !== "") console.log("::add-mask::" + part);
+          '
+
+      - name: Back up the database to the backup bucket
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_REGION: auto
+          BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          PG_DUMP_BIN: ${{ github.workspace }}/packages/backup/pg18/pg_dump
+          PG18_IMAGE: whenture-pg18-verify
+        run: pnpm --filter @whenture/backup backup
+
+      - name: The newest verified backup is recent
+        env:
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_REGION: auto
+          BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+        run: pnpm --filter @whenture/backup age-check

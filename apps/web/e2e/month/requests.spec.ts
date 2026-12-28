@@ -175,7 +175,7 @@ const ERROR_CASES: ErrorCase[] = [
     kind: "internal",
     message: "The API hit an internal error.",
     answer: (route) => route.fulfill(problem("internal", 500)),
-    requests: 1,
+    requests: 3,
   },
   {
     state: "unknown-user",
@@ -191,7 +191,7 @@ const ERROR_CASES: ErrorCase[] = [
     kind: "request_error",
     message: "The request failed.",
     answer: (route) => route.abort("connectionrefused"),
-    requests: 1,
+    requests: 3,
   },
   {
     state: "bad-gateway",
@@ -200,7 +200,7 @@ const ERROR_CASES: ErrorCase[] = [
     message: "The request failed.",
     answer: (route) =>
       route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad Gateway</h1>" }),
-    requests: 1,
+    requests: 3,
   },
 ];
 
@@ -236,7 +236,9 @@ for (const scheme of SCHEMES) {
         await page.goto(errorCase.url);
         await signIn(page, "any-bearer");
         const error = page.getByTestId("route-error");
-        await expect(error).toHaveAttribute("data-error-kind", errorCase.kind);
+        // A 5xx or network failure is tried three times (waits of 1 s and 3 s) before it shows.
+        const wait = errorCase.requests === 3 ? { timeout: 10_000 } : {};
+        await expect(error).toHaveAttribute("data-error-kind", errorCase.kind, wait);
         await expect(error).toHaveAttribute("role", "alert");
         await expect(error).toHaveText(`Something went wrong${errorCase.message}`);
         await expect(error.getByText(errorCase.message, { exact: true })).toBeVisible();
