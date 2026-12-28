@@ -493,6 +493,8 @@ describe("deploy.yml is safe to have in a public repo", () => {
           'case "$*" in',
           '  *"job start"*) printf "%s\\n" "$AZ_EXECUTION" ;;',
           '  *"job execution show"*)',
+          // Only the execution the fake started (or AZ_KNOWN) exists; any other name is an error.
+          `    case " $* " in *" --job-execution-name \${AZ_KNOWN:-$AZ_EXECUTION} "*) ;; *) exit 1 ;; esac`,
           '    n=$(( $(cat "$AZ_COUNT" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$AZ_COUNT"',
           `    sed -n "\${n}p" "$AZ_STATUS" ;;`,
           "esac",
@@ -507,7 +509,7 @@ describe("deploy.yml is safe to have in a public repo", () => {
 
     const migrate = () => steps.find((s) => /job start/.test(s.run ?? ""))?.run ?? "";
 
-    async function runWith(statuses: string[], execution = "whenture-migrate-1") {
+    async function runWith(statuses: string[], execution = "whenture-migrate-1", known = "") {
       const run = mkdtempSync(join(dir, "run-"));
       writeFileSync(join(run, "status"), statuses.map((s) => `${s}\n`).join(""));
       const result = await bash(migrate(), {
@@ -516,6 +518,7 @@ describe("deploy.yml is safe to have in a public repo", () => {
         AZ_COUNT: join(run, "count"),
         AZ_STATUS: join(run, "status"),
         AZ_EXECUTION: execution,
+        AZ_KNOWN: known,
         IMAGE: "ghcr.io/studiosc-dev/whenture-api:0123abc",
         AZURE_RESOURCE_GROUP: "group",
       });
@@ -533,7 +536,10 @@ describe("deploy.yml is safe to have in a public repo", () => {
         "containerapp job update --name whenture-migrate --resource-group group --image ghcr.io/studiosc-dev/whenture-api:0123abc --output none",
       );
       expect(result.calls[1]).toMatch(/^containerapp job start --name whenture-migrate /);
-      expect(result.calls.filter((c) => c.includes("job execution show"))).toHaveLength(4);
+      const polls = result.calls.filter((c) => c.includes("job execution show"));
+      expect(polls).toHaveLength(4);
+      for (const poll of polls)
+        expect(` ${poll} `).toContain(" --job-execution-name whenture-migrate-1 ");
       expect(result.calls.every((c) => !c.includes("containerapp update"))).toBe(true);
     });
 
@@ -543,6 +549,19 @@ describe("deploy.yml is safe to have in a public repo", () => {
       }
       expect((await runWith(Array(70).fill("Running"))).code).not.toBe(0);
       expect((await runWith(["Succeeded"], "")).code).not.toBe(0);
+    });
+
+    it("fails when only another execution succeeded: every poll names the one it started", async () => {
+      const result = await runWith(
+        Array(70).fill("Succeeded"),
+        "whenture-migrate-1",
+        "whenture-migrate-0",
+      );
+      expect(result.code).not.toBe(0);
+      const polls = result.calls.filter((c) => c.includes("job execution show"));
+      expect(polls).toHaveLength(60);
+      for (const poll of polls)
+        expect(` ${poll} `).toContain(" --job-execution-name whenture-migrate-1 ");
     });
   });
 });
