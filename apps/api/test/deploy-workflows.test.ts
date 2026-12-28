@@ -380,6 +380,8 @@ function backupProblems(w: Workflow): string[] {
   const ageAt = steps.findIndex((s) => s.run === "pnpm --filter @whenture/backup age-check");
   const backup = steps[backupAt];
   if (backup === undefined) problems.push("does not run backup");
+  else if (!/\/packages\/backup\/pg18\/pg_dump$/.test(String(backup.env?.PG_DUMP_BIN ?? "")))
+    problems.push("backup does not use the pg18 wrapper");
   // The host and the user are masked first: GitHub masks the URL only as a whole.
   const maskAt = steps.findIndex((s) => (s.run ?? "").includes("::add-mask::"));
   const mask = steps[maskAt];
@@ -393,8 +395,6 @@ function backupProblems(w: Workflow): string[] {
     problems.push("the database host and user are not masked before the backup");
   if (steps.some((s) => /\bset -[a-z]*x|\bbash -[a-z]*x|set -o xtrace/.test(s.run ?? "")))
     problems.push("a step traces its commands");
-  else if (!/\/packages\/backup\/pg18\/pg_dump$/.test(String(backup.env?.PG_DUMP_BIN ?? "")))
-    problems.push("backup does not use the pg18 wrapper");
   if (ageAt < 0 || ageAt < backupAt) problems.push("age-check does not run after backup");
   if (steps.indexOf(checkouts[0] as Step) > backupAt) problems.push("backup runs before checkout");
   for (const step of steps)
