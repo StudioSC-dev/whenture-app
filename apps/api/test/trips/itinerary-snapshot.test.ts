@@ -1,15 +1,23 @@
-import { connect, createServer, type Server, Socket } from "node:net";
+import type { Socket } from "node:net";
 import type { ItineraryResponse } from "@whenture/contracts";
 import { createDb, type Db } from "@whenture/db";
-import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { applyTripChanges } from "../../src/features/trips/service/index.ts";
-import { ownerSql } from "../helpers.ts";
+import {
+  expectInternal,
+  holdTable,
+  messageTypes,
+  onePool,
+  recordUncaught,
+  relay,
+  trackSockets,
+  within,
+} from "./connection-faults.ts";
 import {
   dataQueries,
   type Harness,
   harness,
   newId,
-  type Reply,
   stopAdd,
   type TestUser,
   tokyoKyoto,
@@ -40,247 +48,86 @@ function plusDays(date: string, days: number): string {
   return at.toISOString().slice(0, 10);
 }
 
-/** Records every unhandled rejection and uncaught exception until `stop` is called. */
-function recordUncaught() {
-  const seen: unknown[] = [];
-  const record = (error: unknown) => {
-    seen.push(error);
-  };
-  process.on("unhandledRejection", record);
-  process.on("uncaughtException", record);
-  return {
-    seen,
-    stop() {
-      process.off("unhandledRejection", record);
-      process.off("uncaughtException", record);
-    },
-  };
-}
-
-/** `promise`, or "hung" when it has not settled within `ms`. */
-async function within<T>(promise: Promise<T>, ms: number): Promise<T | "hung"> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const hung = new Promise<"hung">((resolve) => {
-    timer = setTimeout(() => resolve("hung"), ms);
-  });
-  try {
-    return await Promise.race([promise, hung]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * An app on a ONE-connection pool with a trip holding one stop, plus `backend()`, the server
- * process id behind that connection, so a test can end exactly that backend mid-request.
- */
-async function onePool(url: string) {
-  const db = createDb(url, { role: "api", max: 1 });
-  let app: Harness | undefined;
-  const close = async () => {
-    try {
-      await app?.close();
-    } finally {
-      await db.$client.end({ timeout: 5 });
-    }
-  };
-  try {
-    app = harness({ db });
-    const user = await app.user();
-    const tripId = await app.createTrip(user, tokyoKyoto());
-    const first = newId();
-    await app.apply(user, tripId, [stopAdd({ id: first, title: "Before" })]);
-    return {
-      app,
-      user,
-      tripId,
-      first,
-      async backend() {
-        const [row] = await db.$client<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
-        if (row === undefined) throw new Error("no backend pid");
-        return row.pid;
-      },
-      close,
-    };
-  } catch (error) {
-    await close();
-    throw error;
-  }
-}
-
-/**
- * Holds `app.leg` in ACCESS EXCLUSIVE mode, so an itinerary read waits inside its one statement
- * until `release`. `waiting(pid)` resolves once that backend waits on the lock.
- */
-async function holdLegTable() {
-  // Its own connection: the harness's owner pool has one, and `waiting` polls through it.
-  const locker = ownerSql(inject("db").ownerUrl);
-  await locker`BEGIN`;
-  await locker`LOCK TABLE app.leg IN ACCESS EXCLUSIVE MODE`;
-  let held = true;
-  return {
-    async waiting(pid: number) {
-      for (let i = 0; i < 100; i++) {
-        const [row] = await h.owner<{ wait: string | null }[]>`
-          SELECT wait_event_type AS wait FROM pg_stat_activity WHERE pid = ${pid}`;
-        if (row?.wait === "Lock") return;
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      throw new Error(`backend ${pid} never waited on the lock`);
-    },
-    async release() {
-      if (!held) return;
-      held = false;
-      await locker`ROLLBACK`;
-      await locker.end({ timeout: 5 });
-    },
-  };
-}
-
-/** The type letters of the complete Postgres messages in `bytes`, in order. */
-function messageTypes(bytes: Buffer): string[] {
-  const types: string[] = [];
-  for (let at = 0; at + 5 <= bytes.length; ) {
-    const end = at + 1 + bytes.readUInt32BE(at + 1);
-    if (end > bytes.length) break;
-    types.push(String.fromCharCode(bytes[at] ?? 0));
-    at = end;
-  }
-  return types;
-}
-
-/** Sees the bytes a relayed connection carries, just before they are passed on. */
-type Tap = {
-  sent?: (bytes: Buffer, client: Socket) => void;
-  received?: (bytes: Buffer, client: Socket) => void;
-};
-
-/** A TCP relay to Postgres whose open connections a test can reset, as a network fault would. */
-async function relay(target: URL, tap: Tap = {}) {
-  const clients = new Set<Socket>();
-  const server: Server = createServer((client) => {
-    const upstream = connect(Number(target.port), target.hostname);
-    clients.add(client);
-    const end = () => {
-      clients.delete(client);
-      client.destroy();
-      upstream.destroy();
-    };
-    client.on("error", end).on("close", end);
-    upstream.on("error", end).on("close", end);
-    client.on("data", (bytes: Buffer) => tap.sent?.(bytes, client));
-    upstream.on("data", (bytes: Buffer) => tap.received?.(bytes, client));
-    client.pipe(upstream);
-    upstream.pipe(client);
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("no relay port");
-  const url = new URL(target);
-  url.hostname = "127.0.0.1";
-  url.port = String(address.port);
-  return {
-    url: url.toString(),
-    /** Sends a TCP reset to every connected client: its socket fails with ECONNRESET. */
-    reset() {
-      for (const client of clients) client.resetAndDestroy();
-    },
-    async close() {
-      for (const client of clients) client.destroy();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    },
-  };
-}
-
-/** An IPv4 address without the IPv6 prefix a dual-stack socket reports it with. */
-function plainAddress(address: string | undefined): string | undefined {
-  return address?.replace(/^::ffff:/i, "");
-}
-
 /**
  * A relay that, once armed, breaks the driver's connection between the server describing the
  * itinerary statement (ParameterDescription) and the driver sending its values (Bind).
  *
- * postgres.js queues the Bind with setImmediate while it reads the description, and Node reports
- * a socket's "close" after the running round of immediates. So the description has to be read
- * inside such a round: the Bind then waits for the next one and the close comes first. The test
- * arranges that with the public API of the driver's own socket: pause it before the server can
- * answer, resume it in an immediate once the description has arrived, and reset it as soon as the
- * driver has read that. Every step waits for the one before it; nothing depends on timing.
+ * The relay keeps the description back. In one immediate the test then fails the driver's socket
+ * and hands it the description, in the order asked for:
+ *
+ * - "loss first": the driver handles the loss while its Bind is still queued, so the Bind must be
+ *   dropped with the connection. A network can't produce this order with postgres.js 4, which
+ *   writes the Bind in the tick after the read, before Node can report the next error.
+ * - "read first": the order a network gives. The Bind goes to the socket that is already lost.
+ *
+ * Both reproduce the fault in docs/adr/0001 on postgres.js 3.4.9 without its patch: a "close"
+ * comes after the running round of immediates and before the next, where that version writes the
+ * Bind. Every step waits for the one before it; nothing depends on timing.
  */
-async function relayBreakingBeforeBind(target: URL) {
-  let state: "idle" | "armed" | "answering" | "described" = "idle";
+async function relayBreakingBeforeBind(target: URL, order: "loss first" | "read first") {
+  let state: "idle" | "armed" | "answering" | "broken" = "idle";
   let sent = Buffer.alloc(0);
-  let received = Buffer.alloc(0);
+  let described = Buffer.alloc(0);
+  let late = Buffer.alloc(0);
+  const events: string[] = [];
 
-  const driverSocket = (client: Socket) => {
-    // The other end of `client`'s connection: both addresses and both ports, swapped.
-    const socket = connects.mock.contexts.find(
-      (s) =>
-        s instanceof Socket &&
-        !s.destroyed &&
-        s.localPort === client.remotePort &&
-        s.remotePort === client.localPort &&
-        plainAddress(s.localAddress) === plainAddress(client.remoteAddress) &&
-        plainAddress(s.remoteAddress) === plainAddress(client.localAddress),
-    );
-    if (!(socket instanceof Socket)) throw new Error("the driver's socket was not found");
-    return socket;
-  };
-  const breakOnceArrived = (socket: Socket, client: Socket) => {
-    if (socket.destroyed) return;
-    if (socket.bytesRead < client.bytesWritten) {
-      setImmediate(breakOnceArrived, socket, client);
-      return;
-    }
-    // Added after the driver's own listener, so it runs when the driver has read the same bytes.
-    socket.on("data", () => {
-      if (socket.readableLength > 0) return;
+  const breakConnection = (socket: Socket) => {
+    state = "broken";
+    const write = socket.write.bind(socket) as (bytes: Uint8Array) => boolean;
+    socket.write = (bytes: Uint8Array | string) => {
+      late = Buffer.concat([late, Buffer.from(bytes)]);
+      return write(Buffer.from(bytes));
+    };
+    // Added after the driver's own listener, so it runs when the driver has handled the loss.
+    socket.once("error", () => events.push("loss handled"));
+    const lose = () =>
       socket.destroy(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }));
-    });
-    socket.resume();
+    const read = () => socket.emit("data", described);
+    for (const step of order === "loss first" ? [lose, read] : [read, lose]) step();
   };
 
   const network = await relay(target, {
-    sent(bytes, client) {
-      if (state === "idle") return;
-      sent = Buffer.concat([sent, bytes]);
-      if (state !== "armed" || !sent.includes("app.trip_city")) return;
-      state = "answering";
-      driverSocket(client).pause();
+    sent(message) {
+      if (state === "idle") return undefined;
+      sent = Buffer.concat([sent, message]);
+      if (state === "armed" && message.includes("app.trip_city")) state = "answering";
+      return undefined;
     },
-    received(bytes, client) {
-      if (state !== "answering") return;
-      received = Buffer.concat([received, bytes]);
-      if (!messageTypes(received).includes("T")) return;
-      state = "described";
-      setImmediate(breakOnceArrived, driverSocket(client), client);
+    received(message, client) {
+      if (state !== "answering") return undefined;
+      described = Buffer.concat([described, message]);
+      if (messageTypes(message)[0] === "T") setImmediate(breakConnection, sockets.of(client));
+      return false;
     },
   });
-  // Only to find the driver's socket; every call goes through. Nothing connects before `url` is out.
-  const connects = vi.spyOn(Socket.prototype, "connect");
+  // Only to find the driver's socket. Nothing connects before `url` is out.
+  const sockets = trackSockets();
   return {
     url: network.url,
+    opened: network.opened,
     arm() {
       state = "armed";
-      sent = Buffer.alloc(0);
     },
-    /** Message types: the driver's since `arm`, the server's since the itinerary statement. */
-    messages: () => ({ driver: messageTypes(sent), server: messageTypes(received) }),
+    /** For the pool's `onQuery`, which postgres.js calls when it makes a statement's Bind. */
+    onQuery() {
+      if (state === "broken") events.push("Bind made");
+    },
+    /** In order, what the driver did once the connection was broken. */
+    events,
+    /**
+     * Message types: what reached the relay since `arm`, the statement's description, and what the
+     * driver wrote to the broken socket.
+     */
+    messages: () => ({
+      sent: messageTypes(sent),
+      described: messageTypes(described),
+      late: messageTypes(late),
+    }),
     async close() {
-      connects.mockRestore();
+      sockets.restore();
       await network.close();
     },
   };
-}
-
-/** The API's answer to a database failure: a plain 500 problem. */
-function expectInternal(reply: Reply | "hung") {
-  expect(reply).not.toBe("hung");
-  if (reply === "hung") return;
-  expect(reply.status).toBe(500);
-  expect(reply.headers.get("content-type")).toContain("application/problem+json");
-  expect(reply.body.code).toBe("internal");
 }
 
 describe("itinerary read", () => {
@@ -366,7 +213,7 @@ describe("itinerary read", () => {
   it("a backend the server ends mid-read gives a 500, nothing uncaught, and the same one-connection pool keeps serving reads", async () => {
     const one = await onePool(inject("db").apiUrl);
     const uncaught = recordUncaught();
-    const lock = await holdLegTable();
+    const lock = await holdTable(h.owner, "app.leg");
     try {
       const pid = await one.backend();
       const pending = one.app.call(one.user, "GET", `/v1/trips/${one.tripId}`);
@@ -376,22 +223,12 @@ describe("itinerary read", () => {
       expectInternal(await within(pending, 5_000));
       await lock.release();
 
-      // postgres.js (3.4.9 and 3.4.10) keeps the server's "terminating connection" error after
-      // the socket closes and fails the first statement on the reopened connection with it, on
-      // any route. So the first request after may be a 500; none hangs, and the rest succeed.
-      const replies: (Reply | "hung")[] = [];
+      // The first request after it succeeds too, and so do the ones behind that.
       for (let i = 0; i < 4; i++) {
-        replies.push(await within(one.app.call(one.user, "GET", `/v1/trips/${one.tripId}`), 5_000));
-      }
-      const [first, ...rest] = replies;
-      if (first !== "hung" && first?.status !== 200) expectInternal(first ?? "hung");
-      else expect(first).not.toBe("hung");
-      for (const reply of rest) {
-        expect(reply).not.toBe("hung");
-        if (reply !== "hung") {
-          expect(reply.status).toBe(200);
-          expect((reply.body.stops as { id: string }[]).map((s) => s.id)).toEqual([one.first]);
-        }
+        const next = await within(one.app.call(one.user, "GET", `/v1/trips/${one.tripId}`), 5_000);
+        if (next === "hung") throw new Error(`request ${i + 1} after the loss hung`);
+        expect(next.status).toBe(200);
+        expect((next.body.stops as { id: string }[]).map((s) => s.id)).toEqual([one.first]);
       }
       expect(await one.backend()).not.toBe(pid);
       // Time for a stray write on the closed socket to surface.
@@ -409,7 +246,7 @@ describe("itinerary read", () => {
     try {
       const one = await onePool(network.url);
       const uncaught = recordUncaught();
-      const lock = await holdLegTable();
+      const lock = await holdTable(h.owner, "app.leg");
       try {
         const pid = await one.backend();
         const pending = one.app.call(one.user, "GET", `/v1/trips/${one.tripId}`);
@@ -433,34 +270,45 @@ describe("itinerary read", () => {
     }
   });
 
-  it("a connection reset before the itinerary's values are sent settles the request, and the next request succeeds", async () => {
-    const network = await relayBreakingBeforeBind(new URL(inject("db").apiUrl));
-    try {
-      const one = await onePool(network.url);
-      const uncaught = recordUncaught();
+  it.each([
+    ["loss first", []],
+    ["read first", ["B", "E", "S"]],
+  ] as const)(
+    "a connection reset before the itinerary's values are sent settles the request, and the next request succeeds (%s)",
+    async (order, late) => {
+      const network = await relayBreakingBeforeBind(new URL(inject("db").apiUrl), order);
       try {
-        const pid = await one.backend();
-        network.arm();
-        expectInternal(
-          await within(one.app.call(one.user, "GET", `/v1/trips/${one.tripId}`), 5_000),
-        );
-        // The fault hit its point: the statement was described, and no Bind (B) was ever sent.
-        const { driver, server } = network.messages();
-        expect(server).toEqual(["1", "t", "T"]);
-        expect(driver.slice(-3)).toEqual(["P", "D", "H"]);
+        const one = await onePool(network.url, { onQuery: network.onQuery });
+        const uncaught = recordUncaught();
+        try {
+          const pid = await one.backend();
+          network.arm();
+          expectInternal(
+            await within(one.app.call(one.user, "GET", `/v1/trips/${one.tripId}`), 5_000),
+          );
+          // The fault hit its point: the driver read the statement's description and made the Bind
+          // (B), none reached the relay, and the Bind was dropped or went to the lost socket.
+          const messages = network.messages();
+          expect(messages.described).toEqual(["1", "t", "T"]);
+          expect(messages.sent.slice(-3)).toEqual(["P", "D", "H"]);
+          expect(network.events.slice(0, 2)).toEqual(["Bind made", "loss handled"]);
+          expect(messages.late).toEqual(late);
 
-        const next = await within(one.app.itinerary(one.user, one.tripId), 5_000);
-        expect(next).not.toBe("hung");
-        if (next !== "hung") expect(next.stops.map((s) => s.id)).toEqual([one.first]);
-        expect(await one.backend()).not.toBe(pid);
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        expect(uncaught.seen).toEqual([]);
+          const next = await within(one.app.itinerary(one.user, one.tripId), 5_000);
+          expect(next).not.toBe("hung");
+          if (next !== "hung") expect(next.stops.map((s) => s.id)).toEqual([one.first]);
+          expect(await one.backend()).not.toBe(pid);
+          // One replacement connection, at the first attempt.
+          expect(network.opened()).toBe(2);
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          expect(uncaught.seen).toEqual([]);
+        } finally {
+          uncaught.stop();
+          await one.close();
+        }
       } finally {
-        uncaught.stop();
-        await one.close();
+        await network.close();
       }
-    } finally {
-      await network.close();
-    }
-  });
+    },
+  );
 });

@@ -15,14 +15,14 @@
   },
   "dependencies": {
     "@whenture/adapters": "workspace:*",
+    "@whenture/config": "workspace:*",
     "@whenture/ports": "workspace:*",
-    "postgres": "^3.4.9",
+    "postgres": "^4.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@testcontainers/postgresql": "^12.2.1",
     "@types/node": "^26.6.6",
-    "@whenture/config": "workspace:*",
     "@whenture/db": "workspace:*",
     "testcontainers": "^12.2.2",
     "typescript": "^7.0.2",

@@ -8,8 +8,6 @@ RUN npm install --global "pnpm@${PNPM_VERSION}"
 
 WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-# The driver patch the lockfile names; the install fails without it.
-COPY patches ./patches
 COPY packages ./packages
 COPY apps/api ./apps/api
 COPY apps/web ./apps/web

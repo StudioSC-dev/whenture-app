@@ -1,4 +1,4 @@
-import type { Sql } from "postgres";
+import type { ISql, Sql } from "postgres";
 import type { SourceId } from "../sources/types.ts";
 
 export type RunOutcome = "ok" | "parse_error" | "blocked" | "timeout" | "error";
@@ -33,7 +33,7 @@ export function nextSourceStep(consecutiveFailures: number, outcome: RunOutcome)
  */
 
 /** The source's pause end when it is paused now (database time), else null. */
-export async function activePause(sql: Sql, source: SourceId): Promise<Date | null> {
+export async function activePause(sql: ISql, source: SourceId): Promise<Date | null> {
   const [row] = await sql<{ pausedUntilMs: number }[]>`
     SELECT (extract(epoch FROM paused_until) * 1000)::float8 AS "pausedUntilMs" FROM prices.source_state
      WHERE source = ${source} AND paused_until > now()`;
