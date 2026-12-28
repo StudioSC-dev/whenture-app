@@ -442,7 +442,7 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    )
    ```
 
-6. `api_cloud` connects with `verify-full` and is refused outside its grants, and the server refuses a connection without TLS. The last check asks with TLS and GSS encryption off and `PGSSLROOTCERT` unset, so libpq itself has nothing to object to, and requires the server's own refusal: libpq shows what a server sends as `ERROR:` or `FATAL:`, and an error of libpq's own (a rejected option, a missing root certificate) has neither. Assumed, not confirmed offline: Neon answers a connection without TLS with an error like `connection is insecure (try using sslmode=require)`; the block says whether that text was seen, but requires only a server error:
+6. `api_cloud` connects with `verify-full` and is refused outside its grants, and the server refuses a connection without TLS. The last check asks with TLS and GSS encryption off and `PGSSLROOTCERT` unset, so libpq itself has nothing to object to, and `psql -X` reads no startup file. It counts only the server's refusal of the connection itself: every line of the output is libpq's `connection to server ... failed: FATAL:` line. An `ERROR:` (sent once a session exists), an error of libpq's own (a rejected option, a missing root certificate) or any other output is a `STOP`. Assumed, not confirmed offline: Neon refuses a connection without TLS with a `FATAL` such as `connection is insecure (try using sslmode=require)`. If it answers with an `ERROR` instead, the block stops, and the answer is looked at before going on:
 
    ```sh
    (
@@ -455,16 +455,18 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
      grep -q 'permission denied for schema drizzle' <<<"$out" ||
        { echo "STOP: the drizzle read failed, but not with permission denied"; exit 1; }
      if out=$(as_db API_DATABASE_URL env -u PGSSLROOTCERT PGSSLMODE=disable PGGSSENCMODE=disable \
-       psql -At -c 'SELECT 1' 2>&1); then
+       psql -X -At -c 'SELECT 1' 2>&1); then
        echo "STOP: the server took a connection without TLS"; exit 1
      fi
      if grep -qiE 'weak sslmode|invalid sslmode|invalid gssencmode|invalid connection option|root certificate' <<<"$out"; then
        echo "STOP: libpq refused the settings itself; the server was not asked"; exit 1
      fi
-     grep -qE '(ERROR|FATAL): ' <<<"$out" ||
-       { echo "STOP: the connection without TLS failed, but not with an error from the server"; exit 1; }
-     if grep -qF 'connection is insecure' <<<"$out"; then echo "the server refused: connection is insecure"
-     else echo "the server refused with another error than the one assumed: look at it before going on"; fi
+     refusal='^(psql: error: )?connection to server .* failed: FATAL:  '
+     if [ -z "$out" ] || grep -vqE "$refusal" <<<"$out"; then
+       echo "STOP: the connection without TLS failed, but not only with the server refusing the connection"; exit 1
+     fi
+     if grep -qF 'connection is insecure' <<<"$out"; then echo "the server refused the connection: connection is insecure"
+     else echo "the server refused the connection with another FATAL than the one assumed: look at it before going on"; fi
      echo "api_cloud connects with verify-full, is refused the drizzle schema, and no TLS is refused"
    )
    ```
