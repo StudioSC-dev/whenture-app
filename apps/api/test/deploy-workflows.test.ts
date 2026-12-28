@@ -93,11 +93,16 @@ function outsideActions(w: Workflow): string[] {
   return used.filter((uses) => !allowed.test(uses)).map((uses) => `outside action ${uses}`);
 }
 
-/** Every secret the workflow reads, and a problem for any read that names none (secrets[...], toJSON). */
+/**
+ * Every secret the workflow reads, and a problem for any read that names none (secrets[...], toJSON).
+ * GitHub expressions ignore case in context and secret names, so `Secrets.x` is `secrets.X`.
+ */
 function secretReads(w: Workflow): { names: string[]; problems: string[] } {
   const text = JSON.stringify(w);
-  const names = [...text.matchAll(/\bsecrets\.([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1] ?? "");
-  const all = [...text.matchAll(/\bsecrets\b/g)].length;
+  const names = [...text.matchAll(/\bsecrets\.([A-Za-z_][A-Za-z0-9_]*)/gi)].map((m) =>
+    (m[1] ?? "").toUpperCase(),
+  );
+  const all = [...text.matchAll(/\bsecrets\b/gi)].length;
   return {
     names,
     problems: all === names.length ? [] : ["secrets read without a plain name"],
@@ -208,7 +213,7 @@ function deployProblems(w: Workflow): string[] {
   const text = JSON.stringify(w);
   for (const id of AZURE_IDS) {
     if (!secrets.names.includes(id)) problems.push(`${id} does not come from secrets`);
-    if (new RegExp(`\\bvars\\.${id}\\b`).test(text)) problems.push(`${id} comes from vars`);
+    if (new RegExp(`\\bvars\\.${id}\\b`, "i").test(text)) problems.push(`${id} comes from vars`);
   }
   if (job.env?.AZURE_RESOURCE_GROUP !== `\${{ vars.AZURE_RESOURCE_GROUP }}`)
     problems.push("the resource group does not come from vars");
@@ -319,7 +324,7 @@ function uptimeProblems(w: Workflow): string[] {
   problems.push(...permissionProblems(w, READ_ONLY), ...gateProblems(w));
   for (const [id, job] of jobs(w))
     if (job.environment !== undefined) problems.push(`job ${id} has an environment`);
-  if (/\bsecrets\b/.test(JSON.stringify(w))) problems.push("reads a secret");
+  if (/\bsecrets\b/i.test(JSON.stringify(w))) problems.push("reads a secret");
 
   const steps = jobs(w).flatMap(([, job]) => job.steps ?? []);
   const checks = steps.filter((s) => /\/healthz/.test(s.run ?? ""));
@@ -780,9 +785,11 @@ describe("each rule fails on a broken copy", () => {
       expect(uptimeProblems(broken("uptime.yml", addSecret(secret))), secret).toContain(
         "reads a secret",
       );
-    expect(uptimeProblems(broken("uptime.yml", addSecret("toJSON(secrets)")))).toContain(
-      "reads a secret",
-    );
+    // Expressions ignore case, so these are secrets too.
+    for (const secret of ["toJSON(secrets)", "Secrets.EXTRA", "SECRETS.X", "toJSON(Secrets)"])
+      expect(uptimeProblems(broken("uptime.yml", addSecret(secret))), secret).toContain(
+        "reads a secret",
+      );
   });
 
   it("a non-BACKUP_* secret in backup.yml", () => {
@@ -790,7 +797,16 @@ describe("each rule fails on a broken copy", () => {
       expect(backupProblems(broken("backup.yml", addSecret(`secrets.${name}`))), name).toContain(
         `reads the secret ${name}`,
       );
-    for (const secret of ["toJSON(secrets)", "secrets['BACKUP_S3_BUCKET']"])
+    // Expressions ignore case, so these are secrets too.
+    for (const [secret, name] of [
+      ["Secrets.EXTRA", "EXTRA"],
+      ["SECRETS.X", "X"],
+      ["secrets.owner_database_url", "OWNER_DATABASE_URL"],
+    ])
+      expect(backupProblems(broken("backup.yml", addSecret(secret ?? ""))), secret).toContain(
+        `reads the secret ${name}`,
+      );
+    for (const secret of ["toJSON(secrets)", "secrets['BACKUP_S3_BUCKET']", "toJSON(SECRETS)"])
       expect(backupProblems(broken("backup.yml", addSecret(secret))), secret).toContain(
         "secrets read without a plain name",
       );
@@ -801,7 +817,16 @@ describe("each rule fails on a broken copy", () => {
       expect(deployProblems(broken("deploy.yml", addSecret(`secrets.${name}`))), name).toContain(
         `reads the secret ${name}`,
       );
-    for (const secret of ["toJSON(secrets)", "secrets['AZURE_CLIENT_ID']"])
+    // Expressions ignore case, so these are secrets too.
+    for (const [secret, name] of [
+      ["Secrets.EXTRA", "EXTRA"],
+      ["SECRETS.X", "X"],
+      ["secrets.azure_client_secret", "AZURE_CLIENT_SECRET"],
+    ])
+      expect(deployProblems(broken("deploy.yml", addSecret(secret ?? ""))), secret).toContain(
+        `reads the secret ${name}`,
+      );
+    for (const secret of ["toJSON(secrets)", "secrets['AZURE_CLIENT_ID']", "Secrets['X']"])
       expect(deployProblems(broken("deploy.yml", addSecret(secret))), secret).toContain(
         "secrets read without a plain name",
       );
@@ -814,10 +839,11 @@ describe("each rule fails on a broken copy", () => {
       const problems = deployProblems(asVariable);
       expect(problems, id).toContain(`${id} comes from vars`);
       expect(problems, id).toContain(`${id} does not come from secrets`);
-      // Read as both is still read as a variable.
-      expect(deployProblems(broken("deploy.yml", addSecret(`vars.${id}`))), id).toContain(
-        `${id} comes from vars`,
-      );
+      // Read as both is still read as a variable, in any case.
+      for (const context of ["vars", "Vars", "VARS"])
+        expect(deployProblems(broken("deploy.yml", addSecret(`${context}.${id}`))), id).toContain(
+          `${id} comes from vars`,
+        );
     }
     const groupAsSecret = broken("deploy.yml", (w) => {
       onlyJob(w).env = {
