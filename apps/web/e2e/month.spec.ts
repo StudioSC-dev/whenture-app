@@ -84,22 +84,24 @@ test.describe("month route validates its inputs and requests the month once", ()
     expect(requests).toHaveLength(1);
   });
 
-  test("a network failure renders the generic request error after one request", async ({
+  test("a network failure renders the generic request error after three requests", async ({
     page,
   }) => {
     const requests = trackApiRequests(page);
     await page.route("**/v1/**", (route) => route.abort("connectionrefused"));
     await page.goto(MONTH_URL);
     await signIn(page, "any-bearer");
+    // A failed load is tried three times (waits of 1 s and 3 s) before the error shows.
     await expect(page.getByTestId("route-error")).toHaveAttribute(
       "data-error-kind",
       "request_error",
+      { timeout: 10_000 },
     );
     await page.waitForTimeout(500);
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(3);
   });
 
-  test("an HTTP 502 without an API problem body renders the generic request error after one request", async ({
+  test("an HTTP 502 without an API problem body renders the generic request error after three requests", async ({
     page,
   }) => {
     const requests = trackApiRequests(page);
@@ -108,12 +110,14 @@ test.describe("month route validates its inputs and requests the month once", ()
     );
     await page.goto(MONTH_URL);
     await signIn(page, "any-bearer");
+    // A failed load is tried three times (waits of 1 s and 3 s) before the error shows.
     await expect(page.getByTestId("route-error")).toHaveAttribute(
       "data-error-kind",
       "request_error",
+      { timeout: 10_000 },
     );
     await page.waitForTimeout(500);
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(3);
   });
 
   test("leaving and revisiting the same URL makes one fresh request per navigation (3 in total)", async ({
