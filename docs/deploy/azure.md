@@ -442,7 +442,7 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    )
    ```
 
-6. `api_cloud` connects with `verify-full` and is refused outside its grants, and the server refuses a connection without TLS:
+6. `api_cloud` connects with `verify-full` and is refused outside its grants, and the server refuses a connection without TLS. The last check asks with TLS and GSS encryption off and `PGSSLROOTCERT` unset, so libpq itself has nothing to object to, and requires the server's own refusal: libpq shows what a server sends as `ERROR:` or `FATAL:`, and an error of libpq's own (a rejected option, a missing root certificate) has neither. Assumed, not confirmed offline: Neon answers a connection without TLS with an error like `connection is insecure (try using sslmode=require)`; the block says whether that text was seen, but requires only a server error:
 
    ```sh
    (
@@ -454,9 +454,17 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
      fi
      grep -q 'permission denied for schema drizzle' <<<"$out" ||
        { echo "STOP: the drizzle read failed, but not with permission denied"; exit 1; }
-     if as_db API_DATABASE_URL env PGSSLMODE=disable psql -At -c 'SELECT 1' >/dev/null 2>&1; then
+     if out=$(as_db API_DATABASE_URL env -u PGSSLROOTCERT PGSSLMODE=disable PGGSSENCMODE=disable \
+       psql -At -c 'SELECT 1' 2>&1); then
        echo "STOP: the server took a connection without TLS"; exit 1
      fi
+     if grep -qiE 'weak sslmode|invalid sslmode|invalid gssencmode|invalid connection option|root certificate' <<<"$out"; then
+       echo "STOP: libpq refused the settings itself; the server was not asked"; exit 1
+     fi
+     grep -qE '(ERROR|FATAL): ' <<<"$out" ||
+       { echo "STOP: the connection without TLS failed, but not with an error from the server"; exit 1; }
+     if grep -qF 'connection is insecure' <<<"$out"; then echo "the server refused: connection is insecure"
+     else echo "the server refused with another error than the one assumed: look at it before going on"; fi
      echo "api_cloud connects with verify-full, is refused the drizzle schema, and no TLS is refused"
    )
    ```
