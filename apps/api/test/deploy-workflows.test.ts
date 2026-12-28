@@ -192,7 +192,8 @@ function deployProblems(w: Workflow): string[] {
 
   const steps = job.steps ?? [];
   const first = steps[0];
-  const refFromEnv = Object.values(first?.env ?? {}).includes(`\${{ github.ref }}`);
+  // The guard reads REF, so REF itself must be the real ref, not a copy of it under another name.
+  const refFromEnv = first?.env?.REF === `\${{ github.ref }}`;
   if (
     first === undefined ||
     first.uses !== undefined ||
@@ -450,6 +451,7 @@ describe("deploy.yml is safe to have in a public repo", () => {
   });
 
   it("the first step fails unless the ref is refs/heads/main", async () => {
+    expect(steps[0]?.env).toEqual({ REF: `\${{ github.ref }}` });
     const guard = steps[0]?.run ?? "";
     expect((await bash(guard, { REF: "refs/heads/main" })).code).toBe(0);
     for (const ref of [
@@ -1140,6 +1142,14 @@ describe("each rule fails on a broken copy", () => {
         "ref guard gone",
         (w) => {
           steps(w).shift();
+        },
+        "the first step does not refuse a ref other than main",
+      ],
+      [
+        "REF a constant main ref, with the real ref in a decoy",
+        (w) => {
+          const guard = steps(w)[0] as Step;
+          guard.env = { REF: "refs/heads/main", DECOY: `\${{ github.ref }}` };
         },
         "the first step does not refuse a ref other than main",
       ],
