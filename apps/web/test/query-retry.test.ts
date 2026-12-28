@@ -3,13 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createApiClient } from "../src/api/client.ts";
 import { ApiRequestError } from "../src/api/month.ts";
 import { listTrips, sendTripWrite, type TripList, TripReadError } from "../src/api/trips.ts";
-import {
-  FIRST_RETRY_DELAY_MS,
-  isWorthRetrying,
-  LOAD_RETRIES,
-  queryClient,
-  SECOND_RETRY_DELAY_MS,
-} from "../src/query-client.ts";
+import { isWorthRetrying, queryClient } from "../src/query-client.ts";
 import { createSaver, type SaveState, SEND_TIMEOUT_MS } from "../src/routes/trips/saving.ts";
 
 /*
@@ -92,7 +86,7 @@ describe("a load that fails may be tried again", () => {
     await pass(0);
     expect(server.requests).toHaveLength(1);
     expect(load.result().status).toBe("pending");
-    await pass(FIRST_RETRY_DELAY_MS);
+    await pass(1_000);
     expect(server.requests).toHaveLength(2);
     expect(load.result().status).toBe("success");
     expect(load.result().data).toEqual(TRIPS);
@@ -122,14 +116,14 @@ describe("a load that fails may be tried again", () => {
       }
       expect(load.result().failureCount).toBe(1);
       // The second try waits about 1 s, not less.
-      await pass(FIRST_RETRY_DELAY_MS - 1);
+      await pass(999);
       expect(server.requests).toHaveLength(1);
       await pass(1);
       expect(server.requests).toHaveLength(2);
       await pass(attempt);
       expect(load.result().failureCount).toBe(2);
       // The third try waits about 3 s, not less.
-      await pass(SECOND_RETRY_DELAY_MS - 1);
+      await pass(2_999);
       expect(server.requests).toHaveLength(2);
       await pass(1);
       expect(server.requests).toHaveLength(3);
@@ -140,7 +134,7 @@ describe("a load that fails may be tried again", () => {
       const result = load.result();
       expect(result.status).toBe("error");
       expect(result.isError).toBe(true);
-      expect(result.failureCount).toBe(1 + LOAD_RETRIES);
+      expect(result.failureCount).toBe(3);
       expect(result.error).toBeInstanceOf(TripReadError);
       expect((result.error as TripReadError).status).toBe(status);
       load.unsubscribe();
