@@ -25,7 +25,8 @@ export function createDb(url: string, options: CreateDbOptions): Db {
     connection: { application_name: `whenture-${options.role}` },
     onnotice: () => {},
     // Load the enum and array types on the pool's first connection. By default postgres.js 4 loads
-    // them when a query first needs one, on an extra connection that `max` does not count.
+    // them when a query first needs one, and with no idle connection it opens an extra one that
+    // `max` does not count.
     eager_types: true,
     ...(options.onQuery ? { debug: (_connection, query) => options.onQuery?.(query) } : {}),
   });
