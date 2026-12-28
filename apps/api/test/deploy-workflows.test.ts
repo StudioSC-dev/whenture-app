@@ -78,6 +78,9 @@ const NOT_IMAGE_ONLY = `\${{ !inputs.image_only }}`;
 const ADDRESS = "https://whenture.studiosc.dev";
 const DEPLOY_PERMISSIONS = { contents: "read", packages: "write", "id-token": "write" };
 const READ_ONLY = { contents: "read" };
+const AZURE_IDS = ["AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"];
+/** The only secrets deploy.yml may read. */
+const DEPLOY_SECRETS = ["GITHUB_TOKEN", ...AZURE_IDS];
 
 /** Steps that use an action, or jobs that call a reusable workflow, outside the allowed list. */
 function outsideActions(w: Workflow): string[] {
@@ -199,11 +202,16 @@ function deployProblems(w: Workflow): string[] {
   const secrets = secretReads(w);
   problems.push(...secrets.problems);
   for (const name of secrets.names)
-    if (name !== "GITHUB_TOKEN") problems.push(`reads the secret ${name}`);
+    if (!DEPLOY_SECRETS.includes(name)) problems.push(`reads the secret ${name}`);
 
+  // The Azure ids are secrets so that the public run logs mask them; never variables.
   const text = JSON.stringify(w);
-  for (const id of ["AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"])
-    if (!text.includes(`vars.${id}`)) problems.push(`${id} does not come from vars`);
+  for (const id of AZURE_IDS) {
+    if (!secrets.names.includes(id)) problems.push(`${id} does not come from secrets`);
+    if (new RegExp(`\\bvars\\.${id}\\b`).test(text)) problems.push(`${id} comes from vars`);
+  }
+  if (job.env?.AZURE_RESOURCE_GROUP !== `\${{ vars.AZURE_RESOURCE_GROUP }}`)
+    problems.push("the resource group does not come from vars");
   if (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(text))
     problems.push("an id is written in the workflow");
 
@@ -436,14 +444,15 @@ describe("deploy.yml is safe to have in a public repo", () => {
     }
   });
 
-  it("reads only the GITHUB_TOKEN secret and takes the Azure ids from vars", () => {
-    expect(secretReads(deploy).names).toEqual(["GITHUB_TOKEN"]);
+  it("reads only GITHUB_TOKEN and the three Azure ids as secrets, and the resource group from vars", () => {
+    expect([...new Set(secretReads(deploy).names)].sort()).toEqual([...DEPLOY_SECRETS].sort());
     const login = steps.find((s) => /\baz login\b/.test(s.run ?? ""));
     expect(login?.env).toEqual({
-      AZURE_CLIENT_ID: `\${{ vars.AZURE_CLIENT_ID }}`,
-      AZURE_TENANT_ID: `\${{ vars.AZURE_TENANT_ID }}`,
-      AZURE_SUBSCRIPTION_ID: `\${{ vars.AZURE_SUBSCRIPTION_ID }}`,
+      AZURE_CLIENT_ID: `\${{ secrets.AZURE_CLIENT_ID }}`,
+      AZURE_TENANT_ID: `\${{ secrets.AZURE_TENANT_ID }}`,
+      AZURE_SUBSCRIPTION_ID: `\${{ secrets.AZURE_SUBSCRIPTION_ID }}`,
     });
+    expect(onlyJob(deploy).env?.AZURE_RESOURCE_GROUP).toBe(`\${{ vars.AZURE_RESOURCE_GROUP }}`);
   });
 
   it("pushes only the commit SHA tag, built with apps/api/Dockerfile", () => {
@@ -699,26 +708,62 @@ describe("each rule fails on a broken copy", () => {
     }
   });
 
-  it("a secrets. reference", () => {
-    const addSecret = (secret: string) => (w: Workflow) => {
-      const step = steps(w)[steps(w).length - 1] as Step;
-      step.env = { ...step.env, EXTRA: `\${{ ${secret} }}` };
-    };
-    expect(uptimeProblems(broken("uptime.yml", addSecret("secrets.TOKEN")))).toContain(
+  const addSecret = (secret: string) => (w: Workflow) => {
+    const step = steps(w)[steps(w).length - 1] as Step;
+    step.env = { ...step.env, EXTRA: `\${{ ${secret} }}` };
+  };
+
+  it("a secrets. reference in uptime.yml", () => {
+    for (const secret of ["secrets.TOKEN", "secrets.GITHUB_TOKEN", "secrets.BACKUP_S3_BUCKET"])
+      expect(uptimeProblems(broken("uptime.yml", addSecret(secret))), secret).toContain(
+        "reads a secret",
+      );
+    expect(uptimeProblems(broken("uptime.yml", addSecret("toJSON(secrets)")))).toContain(
       "reads a secret",
     );
-    expect(backupProblems(broken("backup.yml", addSecret("secrets.OWNER_DATABASE_URL")))).toContain(
-      "reads the secret OWNER_DATABASE_URL",
-    );
-    expect(backupProblems(broken("backup.yml", addSecret("toJSON(secrets)")))).toContain(
-      "secrets read without a plain name",
-    );
-    expect(
-      deployProblems(broken("deploy.yml", addSecret("secrets.AZURE_CLIENT_SECRET"))),
-    ).toContain("reads the secret AZURE_CLIENT_SECRET");
-    expect(deployProblems(broken("deploy.yml", addSecret("secrets['AZURE']")))).toContain(
-      "secrets read without a plain name",
-    );
+  });
+
+  it("a non-BACKUP_* secret in backup.yml", () => {
+    for (const name of ["OWNER_DATABASE_URL", "GITHUB_TOKEN", "AZURE_CLIENT_ID", "XBACKUP_KEY"])
+      expect(backupProblems(broken("backup.yml", addSecret(`secrets.${name}`))), name).toContain(
+        `reads the secret ${name}`,
+      );
+    for (const secret of ["toJSON(secrets)", "secrets['BACKUP_S3_BUCKET']"])
+      expect(backupProblems(broken("backup.yml", addSecret(secret))), secret).toContain(
+        "secrets read without a plain name",
+      );
+  });
+
+  it("a secret outside the four allowed names in deploy.yml", () => {
+    for (const name of ["AZURE_CLIENT_SECRET", "AZURE_RESOURCE_GROUP", "BACKUP_DATABASE_URL"])
+      expect(deployProblems(broken("deploy.yml", addSecret(`secrets.${name}`))), name).toContain(
+        `reads the secret ${name}`,
+      );
+    for (const secret of ["toJSON(secrets)", "secrets['AZURE_CLIENT_ID']"])
+      expect(deployProblems(broken("deploy.yml", addSecret(secret))), secret).toContain(
+        "secrets read without a plain name",
+      );
+    // Each Azure id read as a variable instead, which the public run logs would show.
+    for (const id of ["AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID"]) {
+      const asVariable = broken("deploy.yml", (w) => {
+        const login = steps(w).find((s) => /\baz login\b/.test(s.run ?? ""));
+        if (login) login.env = { ...login.env, [id]: `\${{ vars.${id} }}` };
+      });
+      const problems = deployProblems(asVariable);
+      expect(problems, id).toContain(`${id} comes from vars`);
+      expect(problems, id).toContain(`${id} does not come from secrets`);
+      // Read as both is still read as a variable.
+      expect(deployProblems(broken("deploy.yml", addSecret(`vars.${id}`))), id).toContain(
+        `${id} comes from vars`,
+      );
+    }
+    const groupAsSecret = broken("deploy.yml", (w) => {
+      onlyJob(w).env = {
+        ...onlyJob(w).env,
+        AZURE_RESOURCE_GROUP: `\${{ secrets.AZURE_RESOURCE_GROUP }}`,
+      };
+    });
+    expect(deployProblems(groupAsSecret)).toContain("the resource group does not come from vars");
   });
 
   it("an extra permission", () => {

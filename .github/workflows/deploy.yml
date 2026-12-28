@@ -4,7 +4,9 @@ name: deploy
 # Builds the API image, pushes it to the GitHub Container Registry tagged with the commit SHA, runs
 # the migration as the Container Apps job `whenture-migrate` on that image, and only when the
 # migration succeeded points the app `whenture-api` at the same image. With `image_only` it stops
-# after the push. Signs in to Azure with GitHub's OpenID Connect token: no Azure secret is stored.
+# after the push. Signs in to Azure with GitHub's OpenID Connect token: no Azure credential is
+# stored. The tenant, subscription and client ids are secrets of `production` only so that GitHub
+# masks them in the run logs, which are public; they are not credentials.
 # Runbook: docs/deploy/azure.md.
 on:
   workflow_dispatch:
@@ -75,9 +77,9 @@ jobs:
       - name: Sign in to Azure with the OpenID Connect token
         if: ${{ !inputs.image_only }}
         env:
-          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
           # The runner's token, for the audience Azure's federated credentials expect. The request
           # token goes in a header read from stdin, never on a command line.
