@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./api-paths": "./api-paths.ts",
+    "./database-url": "./database-url.ts",
     "./env": "./env.ts",
     "./tsconfig.base.json": "./tsconfig.base.json"
   },

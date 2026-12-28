@@ -1,3 +1,4 @@
+import { databaseUrlOverride } from "@whenture/config/database-url";
 import { loadEnv, z } from "@whenture/config/env";
 
 const postgresUrl = z
@@ -22,6 +23,8 @@ function devRefusal(
   if (env.WHENTURE_ENV !== "dev") {
     return `WHENTURE_ENV must be set to dev to ${action}`;
   }
+  const override = databaseUrlOverride(url);
+  if (override !== null) return `refusing to ${action}: OWNER_DATABASE_URL ${override}`;
   let host: string;
   try {
     host = new URL(url).hostname;
