@@ -1,3 +1,4 @@
+import { databaseUrlOverride } from "@whenture/config/database-url";
 import { z } from "zod";
 
 /** A setting is missing or invalid. The message names the settings and never holds a value. */
@@ -19,9 +20,16 @@ export function blank(value: string | undefined): string | undefined {
   return trimmed === undefined || trimmed === "" ? undefined : trimmed;
 }
 
-export const postgresUrl = z
-  .string({ error: "is required" })
-  .refine((v) => /^postgres(ql)?:\/\//.test(v), "must be a postgres:// or postgresql:// URL");
+/**
+ * The PostgreSQL tools get this URL's own parts (`pgEnv`), so a query that names another database
+ * would make the driver check one database and the tool use another.
+ */
+export const postgresUrl = z.string({ error: "is required" }).superRefine((v, ctx) => {
+  const problem = /^postgres(ql)?:\/\//.test(v)
+    ? databaseUrlOverride(v)
+    : "must be a postgres:// or postgresql:// URL";
+  if (problem !== null) ctx.addIssue({ code: "custom", message: problem });
+});
 
 /** A whole number, written as digits, at least `min`. */
 export function wholeNumber(min: number) {

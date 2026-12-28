@@ -273,6 +273,9 @@ importers:
       '@whenture/adapters':
         specifier: workspace:*
         version: link:../adapters
+      '@whenture/config':
+        specifier: workspace:*
+        version: link:../config
       '@whenture/ports':
         specifier: workspace:*
         version: link:../ports
@@ -289,9 +292,6 @@ importers:
       '@types/node':
         specifier: ^26.6.6
         version: 26.6.6
-      '@whenture/config':
-        specifier: workspace:*
-        version: link:../config
       '@whenture/db':
         specifier: workspace:*
         version: link:../db

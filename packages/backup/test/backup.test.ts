@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { readdirSync } from "node:fs";
-import { rm } from "node:fs/promises";
-import { dirname } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { S3BlobStore } from "@whenture/adapters/s3-blob";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -20,6 +21,7 @@ import { fakeTool } from "./support/fake-tools.ts";
 import {
   BIN_DIR,
   commandEnv,
+  countingRelay,
   FaultyStore,
   keysUnder,
   PG_DUMP,
@@ -260,6 +262,33 @@ describe("backup fails loudly", () => {
     expect(cli.stderr).not.toContain("backup_test:x");
     await expectOnlyPreviousSurvives(store, previous);
     store.destroy();
+  });
+
+  it("a URL whose query names another database is refused before a connection or pg_dump", async () => {
+    const { store, bucket, previous } = await withPrevious();
+    const network = await countingRelay(new URL(source.backupUrl));
+    const marker = join(await mkdtemp(join(tmpdir(), "whenture-marker-")), "ran");
+    const spy = await fakeTool("pg_dump", `touch ${marker}; exit 1`);
+    tools.push(spy);
+    try {
+      const run = await runCli(
+        "backup.ts",
+        commandEnv(bucket, {
+          BACKUP_DATABASE_URL: `${network.url}?dbname=whenture`,
+          PG_DUMP_BIN: spy,
+        }),
+      );
+      expect(existsSync(marker)).toBe(false);
+      expect(network.opened()).toBe(0);
+      expect(run.code).toBe(1);
+      expect(run.stderr).toContain("BACKUP_DATABASE_URL must not set dbname ");
+      expect(run.stderr).not.toContain(new URL(source.backupUrl).password);
+      await expectOnlyPreviousSurvives(store, previous);
+    } finally {
+      await network.close();
+      await rm(dirname(marker), { recursive: true, force: true });
+      store.destroy();
+    }
   });
 
   it("a pg_dump that writes partial output and exits non-zero fails", async () => {

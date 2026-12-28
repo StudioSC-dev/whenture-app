@@ -21,6 +21,7 @@ import { fakeTool } from "./support/fake-tools.ts";
 import {
   BIN_DIR,
   commandEnv,
+  countingRelay,
   FIXTURE_TRIPS,
   PG_DUMP,
   PG_RESTORE,
@@ -269,6 +270,32 @@ describe("restore is tested", () => {
       expect(existsSync(marker)).toBe(false);
     } finally {
       ownStore.destroy();
+    }
+  });
+
+  it("a URL whose query names another database is refused before a connection or pg_restore", async () => {
+    const live = new URL(await freshTarget());
+    await withSql(live.toString(), (sql) => sql.unsafe("CREATE SCHEMA app"));
+    const empty = new URL(await freshTarget()).pathname.slice(1);
+    const network = await countingRelay(live);
+    const marker = join(await mkdtemp(join(tmpdir(), "whenture-marker-")), "ran");
+    scratch.push(dirname(marker));
+    const spy = await fakeTool("pg_restore", `echo "$PGDATABASE" >> ${marker}; exit 1`);
+    scratch.push(dirname(spy));
+    try {
+      const run = await runCli(
+        commandEnv(bucket, {
+          RESTORE_OWNER_DATABASE_URL: `${network.url}?dbname=${empty}`,
+          PG_RESTORE_BIN: spy,
+        }),
+      );
+      expect(existsSync(marker)).toBe(false);
+      expect(network.opened()).toBe(0);
+      expect(run.code).toBe(1);
+      expect(run.stderr).toContain("RESTORE_OWNER_DATABASE_URL must not set dbname ");
+      expect(run.stderr).not.toContain("restore-target-pw");
+    } finally {
+      await network.close();
     }
   });
 

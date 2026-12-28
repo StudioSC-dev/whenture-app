@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { type AddressInfo, connect, createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { startTestS3, type TestS3Server } from "@whenture/adapters/testing";
 import { startTestDatabase, type TestDatabase } from "@whenture/db/testing";
@@ -55,6 +56,26 @@ export async function startSourceDb(): Promise<SourceDb> {
   } finally {
     await sql.end();
   }
+}
+
+/** A TCP relay to `target` that counts the connections opened through it. */
+export async function countingRelay(target: URL) {
+  let opened = 0;
+  const server = createServer((client) => {
+    opened += 1;
+    const upstream = connect(Number(target.port), target.hostname);
+    client.on("error", () => upstream.destroy()).pipe(upstream);
+    upstream.on("error", () => client.destroy()).pipe(client);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = new URL(target);
+  url.hostname = "127.0.0.1";
+  url.port = String((server.address() as AddressInfo).port);
+  return {
+    url: url.toString(),
+    opened: () => opened,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
 }
 
 /** The environment a backup, age-check or restore command reads. */
