@@ -21,9 +21,9 @@ Both travelers need the app on their phones at `https://whenture.studiosc.dev`, 
 | Logs | A Log Analytics workspace with a daily cap of 0.1 GB. |
 | Guard | The Azure budget `whenture-guard`: 1 unit, with alerts at 50% and 100%. A budget only emails; it stops nothing. |
 
-**Deploys are by hand.** `deploy.yml` runs only from `main`, in the GitHub environment `production`, which only `main` may use. It builds the image, pushes it tagged with the commit SHA (never `latest`), runs the migration job on that image, and only when the migration succeeded points the app at the same image. It signs in to Azure with GitHub's OpenID Connect token and a federated credential on a managed identity that is Contributor on one resource group only, so no Azure secret is stored anywhere. Nothing deploys on merge.
+**Deploys are by hand.** `deploy.yml` runs only from `main`, in the GitHub environment `production`, which only `main` may use. It builds the image, pushes it tagged with the commit SHA (never `latest`), runs the migration job on that image, and only when the migration succeeded points the app at the same image. It signs in to Azure with GitHub's OpenID Connect token and a federated credential on a managed identity that is Contributor on one resource group only, so no Azure credential is stored anywhere. Nothing deploys on merge.
 
-**Secrets stay where they are used.** The app's secrets are Container Apps secrets. The owner login is a secret of the migration job only. The backup login and the backup bucket's keys are secrets of the GitHub environment `backup` only. The repository has no secrets, and `production` has only variables (the tenant, subscription and client ids, which are not secrets). Every value is kept in the password manager first.
+**Secrets stay where they are used.** The app's secrets are Container Apps secrets. The owner login is a secret of the migration job only. The backup login and the backup bucket's keys are secrets of the GitHub environment `backup` only. The repository has no secrets of its own. `production` has the tenant, subscription and client ids as secrets: they are not credentials, but GitHub masks secrets in the run logs, which are public. Its one variable is the resource group's name. Every value is kept in the password manager first.
 
 **Nothing runs until it is switched on.** The scheduled uptime check and backup do nothing until the repository variable `WHENTURE_LIVE` is `true`, which is set last, after the first full deploy.
 
@@ -70,4 +70,4 @@ From the comparison of 19 December 2026, made on each provider's own pages:
 - One replica and no spare. A deploy that fails its migration leaves the running revision as it was; a bad image is rolled back by pointing the app at the previous tag (`docs/deploy/azure.md`).
 - Two consoles with a payment method on file (Azure pay-as-you-go and Cloudflare for R2), although nothing is charged inside the allowances.
 - Booking files are not in the nightly backup (`docs/deploy/backup-restore.md`).
-- The run logs of a public repository are public, so deploy logs mask the app's generated address and never print a secret. The Azure ids are variables, not secrets, and can show in a run's settings.
+- The run logs of a public repository are public, so deploy logs mask the app's generated address and never print a secret. The Azure ids are secrets of `production` for that reason, so GitHub masks them wherever a run would print them.

@@ -87,12 +87,12 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    done
    ```
 
-4. Give `production` its variables (no secrets):
+4. Give `production` the three Azure ids as secrets and the resource group as a variable. The ids are not credentials, but as secrets GitHub masks them in the run logs, which are public:
 
    ```sh
-   gh variable set AZURE_CLIENT_ID --env production --repo "$REPO" --body "$CLIENT_ID"
-   gh variable set AZURE_TENANT_ID --env production --repo "$REPO" --body "$TENANT_ID"
-   gh variable set AZURE_SUBSCRIPTION_ID --env production --repo "$REPO" --body "$SUBSCRIPTION"
+   printf '%s' "$CLIENT_ID" | gh secret set AZURE_CLIENT_ID --env production --repo "$REPO"
+   printf '%s' "$TENANT_ID" | gh secret set AZURE_TENANT_ID --env production --repo "$REPO"
+   printf '%s' "$SUBSCRIPTION" | gh secret set AZURE_SUBSCRIPTION_ID --env production --repo "$REPO"
    gh variable set AZURE_RESOURCE_GROUP --env production --repo "$REPO" --body "$RG"
    ```
 
@@ -569,6 +569,27 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
 
    ```sh
    gh run list --repo "$REPO" --workflow backup.yml --event schedule --limit 1
+   ```
+
+### AC12: the secrets are where they belong, and no run log shows an id
+
+1. The repository has no secrets of its own, `production` has only the three Azure ids, and `backup` only `BACKUP_*` names:
+
+   ```sh
+   gh secret list --repo "$REPO"
+   gh secret list --env production --repo "$REPO"
+   gh secret list --env backup --repo "$REPO"
+   ```
+
+2. Search the complete log of one successful full deploy (started with `image_only=false`) for each id, and report only the counts, which must all be 0. The log goes to a temporary file outside every checkout and is deleted afterwards. `CLIENT_ID` and `TENANT_ID` are read as in part 2, step 1:
+
+   ```sh
+   RUN=<run-id>
+   gh run view "$RUN" --repo "$REPO" --json conclusion,status --jq '[.status, .conclusion]'
+   log=$(mktemp)
+   gh run view "$RUN" --repo "$REPO" --log > "$log"
+   for id in "$TENANT_ID" "$SUBSCRIPTION" "$CLIENT_ID"; do grep -c -F -- "$id" "$log"; done
+   rm -f "$log"
    ```
 
 ## Deploy a release
