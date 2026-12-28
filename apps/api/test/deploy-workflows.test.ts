@@ -620,38 +620,34 @@ describe("deploy.yml is safe to have in a public repo", () => {
     let dir = "";
     beforeAll(() => {
       dir = mkdtempSync(join(tmpdir(), "whenture-fake-wait-"));
-      const fakes: Record<string, string[]> = {
-        // Each poll reads the next line of the image, health, weight, body and code files (the last
-        // repeats). The waking request starts a poll; only a counted request reads the answer.
-        az: [
-          "#!/usr/bin/env bash",
-          'case "$*" in',
-          "  *ingress.fqdn*) echo app.example.test ;;",
-          "  *latestReadyRevisionName*) echo whenture-api--rev2 ;;",
-          '  *"containers[0].image"*) sed -n "$(cat "$WAIT_POLL")p" "$WAIT_IMAGE" ;;',
-          '  *healthState*) sed -n "$(cat "$WAIT_POLL")p" "$WAIT_HEALTH" ;;',
-          '  *trafficWeight*) sed -n "$(cat "$WAIT_POLL")p" "$WAIT_WEIGHT" ;;',
-          "  *) exit 1 ;;",
-          "esac",
-        ],
-        curl: [
-          "#!/usr/bin/env bash",
-          'case " $* " in *" -o /dev/null "*)',
-          '  echo wake >> "$WAIT_CURLS"',
-          '  echo $(( $(cat "$WAIT_POLL") + 1 )) > "$WAIT_POLL"; exit 0 ;;',
-          "esac",
-          'echo answer >> "$WAIT_CURLS"; n=$(cat "$WAIT_POLL")',
-          `body=$(sed -n "\${n}p" "$WAIT_BODY"); code=$(sed -n "\${n}p" "$WAIT_CODE")`,
-          '[ "$code" = none ] && exit 7',
-          'printf "%s\\n%s" "$body" "$code"',
-        ],
-        sleep: ["#!/bin/sh", "exit 0"],
-      };
-      for (const [name, lines] of Object.entries(fakes)) {
-        writeFileSync(join(dir, name), `${lines.join("\n")}\n`);
-        chmodSync(join(dir, name), 0o755);
-      }
     });
+    // The fakes are shell functions put in front of the step's script, so a poll starts no new
+    // program: 30 polls of separate fake programs were too slow for a shared runner. Each poll reads
+    // the next entry of the image, health, weight, body and code lists (the last repeats). The
+    // waking request starts a poll; only a counted request reads the answer.
+    const FAKES = [
+      'mapfile -t images < "$WAIT_IMAGE"; mapfile -t healths < "$WAIT_HEALTH"',
+      'mapfile -t weights < "$WAIT_WEIGHT"; mapfile -t bodies < "$WAIT_BODY"',
+      'mapfile -t codes < "$WAIT_CODE"; poll=0',
+      "az() {",
+      '  case "$*" in',
+      "    *ingress.fqdn*) echo app.example.test ;;",
+      "    *latestReadyRevisionName*) echo whenture-api--rev2 ;;",
+      `    *"containers[0].image"*) echo "\${images[poll - 1]}" ;;`,
+      `    *healthState*) echo "\${healths[poll - 1]}" ;;`,
+      `    *trafficWeight*) echo "\${weights[poll - 1]}" ;;`,
+      "    *) return 1 ;;",
+      "  esac",
+      "}",
+      "curl() {",
+      '  case " $* " in *" -o /dev/null "*) poll=$((poll + 1)); echo wake >> "$WAIT_CURLS"; return 0 ;; esac',
+      '  echo answer >> "$WAIT_CURLS"',
+      `  [ "\${codes[poll - 1]}" = none ] && return 7`,
+      `  printf "%s\\n%s" "\${bodies[poll - 1]}" "\${codes[poll - 1]}"`,
+      "}",
+      "sleep() { :; }",
+      "",
+    ].join("\n");
     afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
     type Poll = { image?: string; health?: string; weight?: string; body?: string; code?: string };
@@ -672,10 +668,7 @@ describe("deploy.yml is safe to have in a public repo", () => {
       }));
       for (const key of ["image", "health", "weight", "body", "code"] as const)
         writeFileSync(join(run, key), all.map((p) => `${p[key]}\n`).join(""));
-      writeFileSync(join(run, "poll"), "0\n");
-      const result = await bash(script, {
-        PATH: `${dir}:${process.env.PATH ?? ""}`,
-        WAIT_POLL: join(run, "poll"),
+      const result = await bash(FAKES + script, {
         WAIT_IMAGE: join(run, "image"),
         WAIT_HEALTH: join(run, "health"),
         WAIT_WEIGHT: join(run, "weight"),
@@ -689,10 +682,11 @@ describe("deploy.yml is safe to have in a public repo", () => {
       try {
         curls = readFileSync(join(run, "curls"), "utf8");
       } catch {}
+      const lines = curls.split("\n");
       return {
         ...result,
-        polls: Number(readFileSync(join(run, "poll"), "utf8")),
-        answers: curls.split("\n").filter((c) => c === "answer").length,
+        polls: lines.filter((c) => c === "wake").length,
+        answers: lines.filter((c) => c === "answer").length,
       };
     }
 
@@ -732,26 +726,27 @@ describe("deploy.yml is safe to have in a public repo", () => {
       expect(await waitProblems(wait())).toEqual([]);
     });
 
-    it("finds a wait that drops the traffic, image, health or answer check, or passes when the polls run out", async () => {
-      const broken: [string, string, string][] = [
-        [
-          '[ "$weight" = 100 ] && ',
-          "",
-          "passes a healthy target with traffic still on the old revision",
-        ],
-        ['[ "$image" = "$IMAGE" ] && ', "", "passes a healthy revision on another image"],
-        [' && [ "$health" = Healthy ]', "", "passes an unhealthy target"],
-        ['if [ "$answer" = "$want" ]; then', "if true; then", "passes a 503"],
-        [
-          'healthily within the wait"\nexit 1',
-          'healthily within the wait"\nexit 0',
-          "passes an unhealthy target",
-        ],
-      ];
-      for (const [from, to, problem] of broken) {
+    // One test per broken copy, so each has its own time budget.
+    const broken: [string, string, string][] = [
+      [
+        '[ "$weight" = 100 ] && ',
+        "",
+        "passes a healthy target with traffic still on the old revision",
+      ],
+      ['[ "$image" = "$IMAGE" ] && ', "", "passes a healthy revision on another image"],
+      [' && [ "$health" = Healthy ]', "", "passes an unhealthy target"],
+      ['if [ "$answer" = "$want" ]; then', "if true; then", "passes a 503"],
+      [
+        'healthily within the wait"\nexit 1',
+        'healthily within the wait"\nexit 0',
+        "passes an unhealthy target",
+      ],
+    ];
+    broken.forEach(([from, to, problem], i) => {
+      it(`finds a wait that ${problem} (broken copy ${i + 1} of ${broken.length})`, async () => {
         expect(wait()).toContain(from);
         expect(await waitProblems(wait().replace(from, to)), problem).toContain(problem);
-      }
+      });
     });
   });
 });
