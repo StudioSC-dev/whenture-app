@@ -156,12 +156,33 @@ export function messageTypes(bytes: Buffer): string[] {
 }
 
 /**
- * Sees the bytes a relayed connection carries, just before they are passed on. Returning false
- * keeps them back: the other side never gets them.
+ * Cuts a stream into complete Postgres messages, however TCP split it. The client's first one, the
+ * startup message, has no type letter in front of its length.
+ */
+function messageReader(side: "client" | "server") {
+  let rest = Buffer.alloc(0);
+  let lengthAt = side === "client" ? 0 : 1;
+  return (bytes: Buffer): Buffer[] => {
+    rest = Buffer.concat([rest, bytes]);
+    const messages: Buffer[] = [];
+    while (rest.length >= lengthAt + 4) {
+      const end = lengthAt + rest.readUInt32BE(lengthAt);
+      if (rest.length < end) break;
+      messages.push(rest.subarray(0, end));
+      rest = rest.subarray(end);
+      lengthAt = 1;
+    }
+    return messages;
+  };
+}
+
+/**
+ * Sees each complete message a relayed connection carries, just before it is passed on. Returning
+ * false keeps it back: the other side never gets it.
  */
 export type Tap = {
-  sent?: (bytes: Buffer, client: Socket) => false | undefined;
-  received?: (bytes: Buffer, client: Socket) => false | undefined;
+  sent?: (message: Buffer, client: Socket) => false | undefined;
+  received?: (message: Buffer, client: Socket) => false | undefined;
 };
 
 /** A TCP relay to Postgres whose open connections a test can reset, as a network fault would. */
@@ -179,11 +200,20 @@ export async function relay(target: URL, tap: Tap = {}) {
     };
     client.on("error", end).on("close", end);
     upstream.on("error", end).on("close", end);
+    const fromClient = messageReader("client");
+    const fromServer = messageReader("server");
     client.on("data", (bytes: Buffer) => {
-      if (tap.sent?.(bytes, client) !== false) upstream.write(bytes);
+      const passed: Buffer[] = [];
+      for (const message of fromClient(bytes)) {
+        if (tap.sent?.(message, client) !== false) passed.push(message);
+        // The tap cut the connection: what was behind this message is lost with it.
+        if (client.destroyed) break;
+      }
+      if (passed.length > 0) upstream.write(Buffer.concat(passed));
     });
     upstream.on("data", (bytes: Buffer) => {
-      if (tap.received?.(bytes, client) !== false) client.write(bytes);
+      const passed = fromServer(bytes).filter((m) => tap.received?.(m, client) !== false);
+      if (passed.length > 0) client.write(Buffer.concat(passed));
     });
     client.on("end", () => upstream.end());
     upstream.on("end", () => client.end());

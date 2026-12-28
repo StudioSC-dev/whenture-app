@@ -62,16 +62,19 @@ const legCount: FeatureRoutes["comments"] = (deps) => {
 const seen = (reply: Reply | "hung") =>
   reply === "hung" ? "hung" : { status: reply.status, body: reply.body };
 
-/** Both reads' bodies before the fault, checked against what `onePool` seeded. */
+/** Both reads' answers before the fault: each a 200 with what `onePool` seeded. */
 async function expectedReads(one: Pool) {
-  const list = await one.app.list(one.user);
-  expect(list.trips.map((t) => [t.id, t.title])).toEqual([[one.tripId, "Trip"]]);
-  const trip = await one.app.itinerary(one.user, one.tripId);
-  expect(trip.stops.map((s) => [s.id, s.title])).toEqual([[one.first, "Before"]]);
-  return {
-    list: seen(await readList(one)),
-    trip: seen(await readTrip(one)),
-  };
+  const list = seen(await readList(one));
+  expect(list).toMatchObject({
+    status: 200,
+    body: { trips: [{ id: one.tripId, title: "Trip" }] },
+  });
+  const trip = seen(await readTrip(one));
+  expect(trip).toMatchObject({
+    status: 200,
+    body: { stops: [{ id: one.first, title: "Before" }] },
+  });
+  return { list, trip };
 }
 
 /** Time for a stray write on the closed socket to surface, then nothing may have been uncaught. */
@@ -174,8 +177,8 @@ describe("a connection ended while idle costs nothing", () => {
         },
         {
           tap: {
-            received(bytes) {
-              fromServer = Buffer.concat([fromServer, bytes]);
+            received(message) {
+              fromServer = Buffer.concat([fromServer, message]);
               return undefined;
             },
           },
@@ -192,8 +195,9 @@ describe("a request during a broken connection settles", () => {
    * Node reports a reset socket's "error" first and its "close" a phase of the event loop later.
    * A request started from the "error" reaches its first statement before the "close", with no
    * timing involved. `events` records the order: the driver's own "error" handling, then this
-   * test's; the request handing its statement to the driver ("submitted"); a connection taking a
-   * statement ("assigned"); the socket's "close".
+   * test's; the driver dispatching the request's statement ("submitted"); a connection taking a
+   * statement ("assigned"); the socket's "close". `unsafe` only builds a statement: the driver
+   * dispatches it later, by calling the statement's `handler`, so that call is what is recorded.
    *
    * `active` is the path of the read that is running when the reset comes, or null for an idle
    * connection.
@@ -211,8 +215,15 @@ describe("a request during a broken connection settles", () => {
           const submit = one.db.$client.unsafe;
           one.db.$client.unsafe = new Proxy(submit, {
             apply(target, self, args) {
-              if (broken) events.push("submitted");
-              return Reflect.apply(target, self, args);
+              const statement = Reflect.apply(target, self, args);
+              const dispatched = statement as unknown as { handler: (q: unknown) => void };
+              dispatched.handler = new Proxy(dispatched.handler, {
+                apply(handler, owner, queries) {
+                  if (broken) events.push("submitted");
+                  return Reflect.apply(handler, owner, queries);
+                },
+              });
+              return statement;
             },
           });
           try {
@@ -347,18 +358,18 @@ describe("no write runs twice", () => {
       },
       {
         tap: {
-          sent(bytes, client) {
+          sent(message, client) {
             if (state !== "armed") return undefined;
-            if (bytes.includes("UPDATE app.trip")) {
+            if (message.includes("UPDATE app.trip")) {
               state = "cut";
               client.resetAndDestroy();
               return false;
             }
-            forwarded = Buffer.concat([forwarded, bytes]);
+            forwarded = Buffer.concat([forwarded, message]);
             return undefined;
           },
-          received(bytes) {
-            if (state === "armed") answered = Buffer.concat([answered, bytes]);
+          received(message) {
+            if (state === "armed") answered = Buffer.concat([answered, message]);
             return undefined;
           },
         },
@@ -386,7 +397,7 @@ describe("no write runs twice", () => {
         });
         expect(await within(commitReplied, SETTLES_MS)).toBe("committed");
         // Postgres answered COMMIT, another session sees the change, and the client still waits.
-        expect(messageTypes(keptBack).slice(-2)).toEqual(["C", "Z"]);
+        expect(messageTypes(keptBack)).toEqual(["C", "Z"]);
         const after = await stored(one);
         expect(after.trip.version).toBe(Number(before.trip.version) + 1);
         expect(after.keys).toEqual({ all: 1, completed: 1 });
@@ -407,15 +418,16 @@ describe("no write runs twice", () => {
       },
       {
         tap: {
-          received(bytes) {
+          received(message) {
             if (state === "idle") return undefined;
             if (state === "armed") {
               // Postgres answers a commit with the tag COMMIT, whatever form the statement took.
-              if (!bytes.includes("COMMIT\0")) return undefined;
+              if (!message.includes("COMMIT\0")) return undefined;
               state = "committed";
-              committed();
             }
-            keptBack = Buffer.concat([keptBack, bytes]);
+            keptBack = Buffer.concat([keptBack, message]);
+            // The whole answer is here once the server is ready again (Z).
+            if (messageTypes(message)[0] === "Z") committed();
             return false;
           },
         },
