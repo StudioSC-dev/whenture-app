@@ -40,6 +40,7 @@ type Job = {
   "continue-on-error"?: unknown;
 };
 type Workflow = {
+  "run-name"?: unknown;
   on?: unknown;
   permissions?: unknown;
   concurrency?: unknown;
@@ -75,6 +76,8 @@ function sameJson(a: unknown, b: unknown): boolean {
 const TAG = `ghcr.io/studiosc-dev/whenture-api:\${{ github.sha }}`;
 const GATE = "github.event_name == 'workflow_dispatch' || vars.WHENTURE_LIVE == 'true'";
 const NOT_IMAGE_ONLY = `\${{ !inputs.image_only }}`;
+/** The runbook tells a full deploy from an image-only push by this title. */
+const RUN_NAME = `\${{ inputs.image_only && 'deploy, image only' || 'deploy, full' }}`;
 const ADDRESS = "https://whenture.studiosc.dev";
 const DEPLOY_PERMISSIONS = { contents: "read", packages: "write", "id-token": "write" };
 const READ_ONLY = { contents: "read" };
@@ -189,6 +192,8 @@ function deployProblems(w: Workflow): string[] {
   const concurrency = w.concurrency;
   if (!isObject(concurrency) || !concurrency.group || concurrency["cancel-in-progress"] !== false)
     problems.push("concurrency is not set with cancel-in-progress false");
+
+  if (w["run-name"] !== RUN_NAME) problems.push("the run name does not say image only or full");
 
   const steps = job.steps ?? [];
   const first = steps[0];
@@ -1144,6 +1149,13 @@ describe("each rule fails on a broken copy", () => {
           steps(w).shift();
         },
         "the first step does not refuse a ref other than main",
+      ],
+      [
+        "no run name for the kind of run",
+        (w) => {
+          delete w["run-name"];
+        },
+        "the run name does not say image only or full",
       ],
       [
         "REF a constant main ref, with the real ref in a decoy",

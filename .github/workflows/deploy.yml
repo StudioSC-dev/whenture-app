@@ -8,6 +8,10 @@ name: deploy
 # stored. The tenant, subscription and client ids are secrets of `production` only so that GitHub
 # masks them in the run logs, which are public; they are not credentials.
 # Runbook: docs/deploy/azure.md.
+# The run's title says which kind of run it is, so the runbook can tell a full deploy from an image-only
+# push before it relies on one.
+run-name: ${{ inputs.image_only && 'deploy, image only' || 'deploy, full' }}
+
 on:
   workflow_dispatch:
     inputs:
