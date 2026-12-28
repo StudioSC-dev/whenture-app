@@ -16,9 +16,9 @@ How the hosted app is set up, deployed, checked, rolled back, rotated and turned
 - **Placeholders.** Ids, the names of generated resources and every secret are written here as `'<placeholder>'`. Real values never go into this repository, an issue, a pull request or a ticket comment. Mask them when posting a check's output.
 - **Secrets come from the password manager.** A new secret is saved there first, then copied to Azure or GitHub, and its name (never its value) is added to the key list. Read one into the shell with `read -rs NAME` and `export NAME`; never type it into a command line or a file in a checkout.
 - **No secret on a command line.** Other users of a machine can read a running command's arguments. `psql` gets its connection from `PG*` settings made from a URL in the environment (`as_db`, below), never a URL argument. Azure secrets go in through Azure CLI's `@file` argument form, from files only you can read, deleted when the block ends; `@-` reads the value from standard input. `printf` is a shell builtin, so writing a secret with it starts no process.
-- **Each block stops at the first failed check.** A block in parentheses runs as a subshell with `set -euo pipefail`; a check that fails prints `STOP` and ends the block, and nothing after it in that block runs. Do not go on to the next step after a `STOP`.
-- **Recorded values.** Values a later step needs (commit SHAs, run ids, revision names, the backup key, the Azure ids) are appended to `$STATE`, a file outside every checkout that only you can read. A block that records ends with `. "$STATE"` so the shell has them too. The file holds no secret.
-- **Runs are found by id.** `dispatch` starts a workflow on `main`, waits for the run that start made (by hand, on `main`, created after the start and newer than every run before it), checks that run is on the commit `main` had when it started, and prints the run's id. `finish` waits for a run and prints its conclusion.
+- **Each block stops at the first failed check.** A block in parentheses runs as a subshell with `set -euo pipefail`. It is always a command of its own, never the left side of `&&` or `||`, because bash ignores `set -e` there. A check that fails prints `STOP` and ends the block; any other command that fails ends it with its own error. Nothing after it in that block runs. Do not go on to the next step after either.
+- **Recorded values.** Values a later step needs (commit SHAs, run ids, revision names, the backup key, the Azure ids, the time the schedules went on) are appended to `$STATE`, a file outside every checkout that only you can read. A block that records is followed by a line that reads `$STATE` back only when the block succeeded, so the shell has them too. The file holds no secret.
+- **Runs are found by id, and only when they are provably this start's.** `dispatch` starts a workflow on `main` and takes the run that start made only if it is the one run of that workflow started by hand on `main` since just before the start, newer than every run before it, started by the signed-in GitHub account, with the title the workflow gives that kind of run (`deploy, full` or `deploy, image only` for a deploy). If there is no such run, or more than one, it stops and cancels nothing. GitHub does not show a run's inputs; the deploy's title stands in for its one input, and `uptime`'s `base_url` cannot be checked. A run that is provably this start's but on another commit than `main` had when it started is cancelled. `finish` waits for a run and prints its conclusion.
 - **Tools.** The Azure CLI with the `containerapp` and `log-analytics` extensions, the GitHub CLI, `psql` 16 or newer, `python3`, `curl`, `jq`, `openssl`, Docker, and a checkout of this repository.
 - **TLS.** Every database URL ends in `sslmode=verify-full` and has no `channel_binding` (the driver would pass it to the server as a setting). `psql` and `pg_dump` also need `PGSSLROOTCERT=system` to find the root certificates.
 
@@ -49,27 +49,52 @@ record() { printf '%s=%q\n' "$1" "$2" >> "$STATE"; }
 # The commit a branch of the repository points to now.
 branch_sha() { git ls-remote "https://github.com/$REPO" "refs/heads/${1:-main}" | cut -f1; }
 run_sha() { gh run view "$1" --repo "$REPO" --json headSha --jq .headSha; }
-# Starts a workflow on main (or on $BRANCH) and prints the id of the run that start made, after
-# checking that run is on the commit the branch had when it started.
+# The ids of the runs of a workflow started by hand on a branch, created at or after a time and
+# newer than a run id, oldest first.
+new_runs() {
+  gh run list --repo "$REPO" --workflow "$1" --event workflow_dispatch --branch "$2" \
+    --created ">=$3" --limit 50 --json databaseId \
+    --jq "[.[] | select(.databaseId > $4) | .databaseId] | sort | .[]"
+}
+# Starts a workflow on main (or on $BRANCH) and prints the id of the run that start made. Usage:
+# dispatch WORKFLOW TITLE [-f input=value ...]. The run must be the only new one, started by the
+# signed-in account, with that title; otherwise it stops and cancels nothing. A run that passes
+# those checks but is not on the commit the branch had when it started is cancelled.
 dispatch() {
-  local workflow=$1 branch=${BRANCH:-main} sha newest since run=""
-  shift
+  local workflow=$1 title=$2 branch=${BRANCH:-main} me sha newest since runs run info want
+  shift 2
+  me=$(gh api user --jq .login) || return 1
   sha=$(branch_sha "$branch") || return 1
   newest=$(gh run list --repo "$REPO" --workflow "$workflow" --limit 1 --json databaseId \
     --jq '.[0].databaseId // 0') || return 1
-  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  # Two minutes back, in case this machine's clock is ahead; the id check keeps older runs out.
+  since=$(date -u -d '-2 minutes' +%Y-%m-%dT%H:%M:%SZ)
   gh workflow run "$workflow" --repo "$REPO" --ref "$branch" "$@" >&2 || return 1
+  runs=""
   for _ in $(seq 1 60); do
-    run=$(gh run list --repo "$REPO" --workflow "$workflow" --event workflow_dispatch \
-      --branch "$branch" --created ">=$since" --limit 1 --json databaseId \
-      --jq ".[] | select(.databaseId > $newest) | .databaseId") || return 1
-    [ -n "$run" ] && break
+    runs=$(new_runs "$workflow" "$branch" "$since" "$newest") || return 1
+    [ -n "$runs" ] && break
     sleep 5
   done
-  if [ -z "$run" ]; then echo "STOP: no new $workflow run appeared" >&2; return 1; fi
+  if [ -z "$runs" ]; then echo "STOP: no new $workflow run appeared" >&2; return 1; fi
+  # A start made by someone else at the same time would show up too: wait, then count again.
+  sleep 15
+  runs=$(new_runs "$workflow" "$branch" "$since" "$newest") || return 1
+  if [ "$(wc -l <<<"$runs")" != 1 ]; then
+    echo "STOP: more than one new $workflow run; none is taken as this start's and none is cancelled" >&2
+    return 1
+  fi
+  run=$runs
+  info=$(gh api "repos/$REPO/actions/runs/$run" \
+    --jq '[.event, .display_title, .head_branch, .triggering_actor.login] | @tsv') || return 1
+  want=$(printf '%s\t%s\t%s\t%s' workflow_dispatch "$title" "$branch" "$me")
+  if [ "$info" != "$want" ]; then
+    echo "STOP: run $run does not show it is this start's (event, title, branch or account); it is left alone" >&2
+    return 1
+  fi
   if [ "$(run_sha "$run")" != "$sha" ]; then
     gh run cancel "$run" --repo "$REPO" >&2 || true
-    echo "STOP: run $run is not on the commit $branch had when it started" >&2
+    echo "STOP: run $run is not on the commit $branch had when it started; it was cancelled" >&2
     return 1
   fi
   printf '%s\n' "$run"
@@ -78,6 +103,12 @@ dispatch() {
 finish() {
   gh run watch "$1" --repo "$REPO" >/dev/null 2>&1 || true
   gh run view "$1" --repo "$REPO" --json conclusion --jq .conclusion
+}
+# The id of the earliest scheduled run of a workflow created after the schedules went on (part 10),
+# or nothing if there is none yet.
+first_scheduled() {
+  gh run list --repo "$REPO" --workflow "$1" --event schedule --created ">=$SCHEDULES_ON" --limit 500 \
+    --json databaseId,createdAt --jq 'sort_by(.createdAt) | .[0].databaseId // empty'
 }
 # Runs a command with libpq's settings made from the database URL in the named variable, so no
 # password is on a command line. Only libpq's own settings are taken: host, port, user, password,
@@ -167,7 +198,8 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
      tenant=$(az account show --query tenantId --output tsv)
      test -n "$client" && test -n "$principal" && test -n "$tenant" || { echo "STOP: an id is missing"; exit 1; }
      record CLIENT_ID "$client"; record PRINCIPAL_ID "$principal"; record TENANT_ID "$tenant"
-   ) && . "$STATE"
+   )
+   status=$?; if [ "$status" = 0 ]; then . "$STATE"; fi
    ```
 
 2. Let deploys from the `production` environment sign in as it, and make it Contributor on the resource group only:
@@ -221,12 +253,13 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    ```sh
    (
      set -euo pipefail
-     run=$(dispatch deploy.yml -f image_only=true)
+     run=$(dispatch deploy.yml 'deploy, image only' -f image_only=true)
      test "$(finish "$run")" = success || { echo "STOP: the image run $run did not succeed"; exit 1; }
      sha=$(run_sha "$run")
      record FIRST_SHA "$sha"
      echo "FIRST_SHA recorded from run $run"
-   ) && . "$STATE"
+   )
+   status=$?; if [ "$status" = 0 ]; then . "$STATE"; fi
    ```
 
 2. On GitHub, in the organization's packages, open `whenture-api`, Package settings, and change its visibility to Public. Check that it pulls without credentials:
@@ -345,7 +378,9 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
      set -euo pipefail
      docker run --rm -e OWNER_DATABASE_URL "$IMAGE_REPO:$FIRST_SHA" node dist/migrate.js
      git worktree add --detach ../whenture-release "$FIRST_SHA"
-     cd ../whenture-release && pnpm install --frozen-lockfile && pnpm db:roles
+     cd ../whenture-release
+     pnpm install --frozen-lockfile
+     pnpm db:roles
    )
    ```
 
@@ -481,7 +516,8 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
      az containerapp env create --name "$ENVIRONMENT" --resource-group "$RG" --location "$LOCATION" \
        --enable-workload-profiles false --logs-workspace-id "$ws_id" --logs-workspace-key @"$work/workspace-key" --output none
      record WS_ID "$ws_id"
-   ) && . "$STATE"
+   )
+   status=$?; if [ "$status" = 0 ]; then . "$STATE"; fi
    ```
 
 2. Read the remaining secrets: the Google client id and secret (the files bucket's keys were read in part 4).
@@ -624,20 +660,27 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    (
      set -euo pipefail
      test "$(branch_sha main)" = "$FIRST_SHA" || { echo "STOP: main has moved from FIRST_SHA"; exit 1; }
-     run=$(dispatch deploy.yml -f image_only=false)
+     run=$(dispatch deploy.yml 'deploy, full' -f image_only=false)
      test "$(run_sha "$run")" = "$FIRST_SHA" || { echo "STOP: run $run is not on FIRST_SHA"; exit 1; }
      test "$(finish "$run")" = success || { echo "STOP: the deploy run $run did not succeed"; exit 1; }
      serves "$IMAGE_REPO:$FIRST_SHA"
      record FULL_RUN "$run"
-   ) && . "$STATE"
+   )
+   status=$?; if [ "$status" = 0 ]; then . "$STATE"; fi
    ```
 
 ### 10. Switch the schedules on
 
-1. Set the repository variable last:
+1. Set the repository variable last, and record when it was set. AC10 checks the first scheduled runs after that time:
 
    ```sh
-   gh variable set WHENTURE_LIVE --repo "$REPO" --body true
+   (
+     set -euo pipefail
+     gh variable set WHENTURE_LIVE --repo "$REPO" --body true
+     record SCHEDULES_ON "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+     echo "the schedules are on"
+   )
+   status=$?; if [ "$status" = 0 ]; then . "$STATE"; fi
    ```
 
 ## Checks after going online
@@ -721,7 +764,7 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
        image: properties.template.containers[0].image, env: properties.template.containers[0].env}' --output json; }
      test "$(branch_sha main)" = "$FIRST_SHA" || { echo "STOP: main has moved from FIRST_SHA"; exit 1; }
      state > "$work/before.json"
-     run=$(dispatch deploy.yml -f image_only=false)
+     run=$(dispatch deploy.yml 'deploy, full' -f image_only=false)
      test "$(run_sha "$run")" = "$FIRST_SHA" || { echo "STOP: run $run is not on FIRST_SHA"; exit 1; }
      test "$(finish "$run")" = success || { echo "STOP: the deploy run $run did not succeed"; exit 1; }
      serves "$IMAGE_REPO:$FIRST_SHA"
@@ -731,12 +774,12 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    )
    ```
 
-2. A run from another branch stops before any push or Azure call. `<other-branch>` is a branch other than `main` that has this workflow:
+2. A run from another branch stops before any push or Azure call. `<other-branch>` is a branch other than `main` that has this workflow, its run name included:
 
    ```sh
    (
      set -euo pipefail
-     run=$(BRANCH='<other-branch>' dispatch deploy.yml -f image_only=false)
+     run=$(BRANCH='<other-branch>' dispatch deploy.yml 'deploy, full' -f image_only=false)
      test "$(finish "$run")" = failure || { echo "STOP: the run from another branch did not fail"; exit 1; }
      ran=$(gh run view "$run" --repo "$REPO" --json jobs --jq '[.jobs[].steps[]? | select(.conclusion == "success")
        | select(.name == "Sign in to the GitHub Container Registry" or .name == "Build and push the API image"
@@ -746,23 +789,42 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    )
    ```
 
-3. A deploy whose migration fails leaves the running revision alone. The block breaks the job's owner URL, runs a deploy on `main`, waits for it to fail at the migration with the app update skipped, compares the revision serving all traffic before and after, and puts the owner URL back when it ends, whatever happens:
+3. A deploy whose migration fails leaves the running revision alone. `main` must still be on `FIRST_SHA`, checked before the owner URL is broken and again right before the start, and the run must be on it too, so the drill never deploys anything else. The block breaks the job's owner URL, runs a deploy on `main`, waits for it to fail at the migration with the app update skipped, and compares the revision serving all traffic before and after. When it ends, whatever happens, it puts the owner URL back; it keeps the block's result, fails if the URL could not be put back, and prints the drill's result only once the URL is back:
 
    ```sh
    (
      set -euo pipefail
+     result=""
      restore_owner() {
        printf 'owner-database-url=%s' "$OWNER_DATABASE_URL" |
-         az containerapp job secret set --name whenture-migrate --resource-group "$RG" --secrets @- --output none &&
-         echo "owner URL put back" || echo "STOP: put the owner URL back by hand (Rotate a secret, step 2)"
+         az containerapp job secret set --name whenture-migrate --resource-group "$RG" --secrets @- --output none
      }
-     test -n "$OWNER_DATABASE_URL" || { echo "STOP: read OWNER_DATABASE_URL first"; exit 1; }
+     on_exit() {
+       local status=$?
+       if restore_owner; then
+         echo "owner URL put back"
+         if [ "$status" = 0 ]; then echo "$result"; fi
+       else
+         echo "STOP: put the owner URL back by hand (Rotate a secret, step 2)"
+         status=1
+       fi
+       exit "$status"
+     }
+     test -n "${OWNER_DATABASE_URL:-}" || { echo "STOP: read OWNER_DATABASE_URL first"; exit 1; }
+     test -n "${FIRST_SHA:-}" || { echo "STOP: FIRST_SHA is not recorded"; exit 1; }
+     test "$(branch_sha main)" = "$FIRST_SHA" || { echo "STOP: main has moved from FIRST_SHA"; exit 1; }
      before=$(serving | cut -f1,2)
      test -n "$before" || { echo "STOP: no revision serves all traffic"; exit 1; }
-     trap restore_owner EXIT
+     trap on_exit EXIT
      printf 'owner-database-url=%s' 'postgresql://nobody:wrong@localhost/none' |
        az containerapp job secret set --name whenture-migrate --resource-group "$RG" --secrets @- --output none
-     run=$(dispatch deploy.yml -f image_only=false)
+     test "$(branch_sha main)" = "$FIRST_SHA" || { echo "STOP: main has moved from FIRST_SHA"; exit 1; }
+     run=$(dispatch deploy.yml 'deploy, full' -f image_only=false)
+     if [ "$(run_sha "$run")" != "$FIRST_SHA" ]; then
+       gh run cancel "$run" --repo "$REPO" >/dev/null || true
+       finish "$run" >/dev/null
+       echo "STOP: run $run is not on FIRST_SHA; it was cancelled"; exit 1
+     fi
      test "$(finish "$run")" = failure || { echo "STOP: run $run did not fail"; exit 1; }
      steps=$(gh run view "$run" --repo "$REPO" --json jobs --jq '.jobs[].steps[] | "\(.name)=\(.conclusion)"')
      grep -qxF 'Run the migration on the new image and wait for it=failure' <<<"$steps" ||
@@ -773,7 +835,7 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
        --query 'sort_by(@, &properties.startTime)[-1].properties.status' --output tsv)" = Failed ||
        { echo "STOP: the newest migration execution did not fail"; exit 1; }
      test "$(serving | cut -f1,2)" = "$before" || { echo "STOP: the serving revision or its image changed"; exit 1; }
-     echo "run $run failed at the migration; the same revision and image serve all traffic"
+     result="run $run failed at the migration; the same revision and image serve all traffic"
    )
    ```
 
@@ -786,9 +848,9 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    ```sh
    (
      set -euo pipefail
-     run=$(dispatch uptime.yml)
+     run=$(dispatch uptime.yml uptime)
      test "$(finish "$run")" = success || { echo "STOP: the uptime run $run did not pass"; exit 1; }
-     run=$(dispatch uptime.yml -f base_url=https://example.invalid)
+     run=$(dispatch uptime.yml uptime -f base_url=https://example.invalid)
      test "$(finish "$run")" = failure || { echo "STOP: the uptime run $run against example.invalid did not fail"; exit 1; }
      echo "uptime passes, and fails against example.invalid in run $run: check that run's failure email"
    )
@@ -809,11 +871,17 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    )
    ```
 
-3. The first scheduled uptime run after `WHENTURE_LIVE` is set passes:
+3. The first scheduled uptime run after the schedules went on (part 10) passes. Run this after the next scheduled time; the block waits for that run to end:
 
    ```sh
-   test "$(gh run list --repo "$REPO" --workflow uptime.yml --event schedule --limit 1 --json conclusion --jq '.[0].conclusion')" = success &&
-     echo "the scheduled uptime run passed" || echo "STOP: the scheduled uptime run did not pass"
+   (
+     set -euo pipefail
+     test -n "${SCHEDULES_ON:-}" || { echo "STOP: SCHEDULES_ON is not recorded (part 10)"; exit 1; }
+     run=$(first_scheduled uptime.yml)
+     test -n "$run" || { echo "STOP: no scheduled uptime run yet; run this again after the next one"; exit 1; }
+     test "$(finish "$run")" = success || { echo "STOP: the first scheduled uptime run, $run, did not pass"; exit 1; }
+     echo "the first scheduled uptime run, $run, passed"
+   )
    ```
 
 4. A manual backup run uploads a dump and its manifest, and `age-check` passes. The block waits for the run, then records the one dump that run made:
@@ -822,7 +890,7 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    (
      set -euo pipefail
      work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-     run=$(dispatch backup.yml)
+     run=$(dispatch backup.yml backup)
      test "$(finish "$run")" = success || { echo "STOP: the backup run $run did not succeed"; exit 1; }
      since=$(date -u -d "$(gh run view "$run" --repo "$REPO" --json createdAt --jq .createdAt)" +%Y%m%dT%H%M%SZ)
      keys=$(cd "$work" && as_backup s3api list-objects-v2 --bucket "$BACKUP_BUCKET" --prefix backups/whenture- \
@@ -835,7 +903,8 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
        { echo "STOP: the new dump has no manifest"; exit 1; }
      record BACKUP_KEY "$key"
      echo "run $run made $key and its manifest"
-   ) && . "$STATE"
+   )
+   status=$?; if [ "$status" = 0 ]; then . "$STATE"; fi
    ```
 
 5. Restore that dump into a throwaway local Postgres 18 from the release checkout of part 5, and its checks pass. The block stops if the recorded key is missing or not a dump key, if Postgres is not ready within 60 s, or if the restore fails; then it leaves the container for a look:
@@ -872,11 +941,17 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
 
    After a `STOP`, look, then remove the container with `docker rm -f whenture-restore-check`.
 
-6. The first scheduled backup run the next day passes:
+6. The first scheduled backup run after the schedules went on passes. Run this the next day; the block waits for that run to end:
 
    ```sh
-   test "$(gh run list --repo "$REPO" --workflow backup.yml --event schedule --limit 1 --json conclusion --jq '.[0].conclusion')" = success &&
-     echo "the scheduled backup run passed" || echo "STOP: the scheduled backup run did not pass"
+   (
+     set -euo pipefail
+     test -n "${SCHEDULES_ON:-}" || { echo "STOP: SCHEDULES_ON is not recorded (part 10)"; exit 1; }
+     run=$(first_scheduled backup.yml)
+     test -n "$run" || { echo "STOP: no scheduled backup run yet; run this again after the next one"; exit 1; }
+     test "$(finish "$run")" = success || { echo "STOP: the first scheduled backup run, $run, did not pass"; exit 1; }
+     echo "the first scheduled backup run, $run, passed"
+   )
    ```
 
 ### AC12: the secrets are where they belong, and no run log shows an id
@@ -914,13 +989,14 @@ Every release is a manual run on `main`. Nothing deploys on merge.
    ```sh
    (
      set -euo pipefail
-     run=$(dispatch deploy.yml -f image_only=false)
+     run=$(dispatch deploy.yml 'deploy, full' -f image_only=false)
      sha=$(run_sha "$run")
      test "$(finish "$run")" = success || { echo "STOP: the deploy run $run did not succeed"; exit 1; }
      serves "$IMAGE_REPO:$sha"
      record DEPLOYED_SHA "$sha"
      echo "run $run deployed $sha"
-   ) && . "$STATE"
+   )
+   status=$?; if [ "$status" = 0 ]; then . "$STATE"; fi
    ```
 
 The first deploy after PR 2 runs on `main` at PR 2's merge commit. Record it as the second tag of the rollback check: `record SECOND_SHA "$DEPLOYED_SHA" && . "$STATE"`.
@@ -929,12 +1005,14 @@ The first deploy after PR 2 runs on `main` at PR 2's merge commit. Record it as 
 
 Point the app at the previous image tag. The tags are commit SHAs; `gh run list --workflow deploy.yml` shows the earlier runs and their commits.
 
-1. Make the previous tag active, and wait until it serves all traffic, healthy, with the right answer:
+1. Make the previous tag active, and wait until it serves all traffic, healthy, with the right answer. The block stops before any change if the tag is not filled in or its image is not in the registry:
 
    ```sh
    (
      set -euo pipefail
      sha='<previous-sha>'
+     [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "STOP: fill in the previous commit SHA"; exit 1; }
+     docker manifest inspect "$IMAGE_REPO:$sha" >/dev/null || { echo "STOP: no image for $sha"; exit 1; }
      az containerapp update --name whenture-api --resource-group "$RG" --image "$IMAGE_REPO:$sha" --output none
      serves "$IMAGE_REPO:$sha"
    )
@@ -942,13 +1020,17 @@ Point the app at the previous image tag. The tags are commit SHAs; `gh run list 
 
 2. A rollback does not undo a migration. Migrations only add, so an older image runs on a newer schema; if one ever does not, restore from a backup instead (`backup-restore.md`).
 
-3. The rollback check of AC9, after PR 2's deploy: make `FIRST_SHA` active and check it, then make `SECOND_SHA` active again and check it:
+3. The rollback check of AC9, after PR 2's deploy: make `FIRST_SHA` active and check it, then make `SECOND_SHA` active again and check it. Before any change, both must be recorded, different, and have their images in the registry:
 
    ```sh
    (
      set -euo pipefail
      for sha in "${FIRST_SHA:-}" "${SECOND_SHA:-}"; do
-       test -n "$sha" || { echo "STOP: FIRST_SHA or SECOND_SHA is not recorded"; exit 1; }
+       [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "STOP: FIRST_SHA or SECOND_SHA is not recorded"; exit 1; }
+       docker manifest inspect "$IMAGE_REPO:$sha" >/dev/null || { echo "STOP: no image for $sha"; exit 1; }
+     done
+     test "$FIRST_SHA" != "$SECOND_SHA" || { echo "STOP: FIRST_SHA and SECOND_SHA are the same commit"; exit 1; }
+     for sha in "$FIRST_SHA" "$SECOND_SHA"; do
        az containerapp update --name whenture-api --resource-group "$RG" --image "$IMAGE_REPO:$sha" --output none
        serves "$IMAGE_REPO:$sha"
      done
@@ -1013,7 +1095,8 @@ Save each new value in the password manager first, then copy it. A new value is 
        echo "deactivated $rev"
      fi
      gh workflow disable uptime.yml --repo "$REPO"
-   ) && . "$STATE"
+   )
+   status=$?; if [ "$status" = 0 ]; then . "$STATE"; fi
    ```
 
 2. On again: the revision that was deactivated is activated first, if there is one; then the app must serve its image, healthy, before the uptime check comes back:
@@ -1030,7 +1113,8 @@ Save each new value in the password manager first, then copy it. A new value is 
      serves "$image"
      record OFF_REVISION ""
      gh workflow enable uptime.yml --repo "$REPO"
-   ) && . "$STATE"
+   )
+   status=$?; if [ "$status" = 0 ]; then . "$STATE"; fi
    ```
 
 The database, the buckets and the nightly backup are not affected either way. GitHub turns off the schedules of a public repository after 60 days without activity; `gh workflow enable` turns them on again.
