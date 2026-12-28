@@ -1,6 +1,6 @@
 # 0001: Patch postgres.js 3.4.9 for a lost connection
 
-Date: 2026-12-18. Status: accepted.
+Date: 2026-12-18. Status: replaced by [0010](0010-postgres-js-4.md) on 2026-12-19, which removed the patch.
 
 ## Problem
 
@@ -28,4 +28,6 @@ We move to a postgres.js version with the fix (4.x, or a 3.4.x release that clea
 
 1. Delete the patch file, its `patchedDependencies` entry and the two `COPY patches` lines.
 2. Regenerate `pnpm-lock.yaml` with `pnpm install`; frozen installs fail otherwise.
-3. Keep the regression test. Its fault injector may need adapting to the new driver's reads and writes (4.x can read through an `onread` callback instead of a `data` listener). Its assertions stay: the interrupted request settles, and the next request succeeds on the same one-connection pool.
+3. Keep the regression test. Its fault injector and its wire-message assertions may be adapted to the new driver, as long as they prove the equivalent reset point: the driver has read the statement's description and its Bind never reaches Postgres. Its other assertions stay unchanged: the interrupted request gets its 500 within the deadline, the next request succeeds on the same one-connection pool, the backend behind it is a new one, and nothing is uncaught.
+
+Done on 2026-12-19 with 4.3.0. That version reads through an `onread` callback and writes the Bind in the next tick, so the test now wraps that callback and fails the socket inside the same read. It also checks that the Bind was ready and went to the lost socket.
