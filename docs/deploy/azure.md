@@ -1,0 +1,660 @@
+# Running Whenture on Azure Container Apps
+
+How the hosted app is set up, deployed, checked, rolled back, rotated and turned off. The choice of providers and its reasons are in [ADR 0009](../adr/0009-hosting.md). The image and its settings are in [cloud-build.md](cloud-build.md), the backups in [backup-restore.md](backup-restore.md); this runbook fills those contracts in and changes neither.
+
+| Part | Where |
+|---|---|
+| App `whenture-api` and job `whenture-migrate` | Azure Container Apps, Consumption plan, Southeast Asia, in one resource group |
+| Database | Neon Free, Postgres 18, AWS Singapore |
+| Booking files, backups | Two private Cloudflare R2 buckets |
+| Image | `ghcr.io/studiosc-dev/whenture-api:<sha>` (public) |
+| Deploy, uptime, backup | `.github/workflows/deploy.yml`, `uptime.yml`, `backup.yml` |
+| Address | `https://whenture.studiosc.dev` |
+
+## Rules for every step
+
+- **Placeholders.** Ids, the names of generated resources and every secret are written here as `<placeholder>`. Real values never go into this repository, an issue, a pull request or a ticket comment. Mask them when posting a check's output.
+- **Secrets come from the password manager.** A new secret is saved there first, then copied to Azure or GitHub, and its name (never its value) is added to the key list. Read one into the shell with `read -rs NAME` and `export NAME`; never type it into a command line or a file in a checkout.
+- **Process lists.** `az ... --secrets` and `psql "<url>"` take values as arguments, so other users of the machine could see them while the command runs. Run these steps on a machine nobody else uses.
+- **Tools.** The Azure CLI with the `containerapp` and `log-analytics` extensions, the GitHub CLI, `psql` 16 or newer, `curl`, `jq`, `openssl`, Docker, and a checkout of this repository.
+- **TLS.** Every database URL ends in `sslmode=verify-full` and has no `channel_binding` (the driver would pass it to the server as a setting). `psql` and `pg_dump` also need `PGSSLROOTCERT=system` to find the root certificates.
+
+Set the shell up once per session:
+
+```sh
+export REPO=StudioSC-dev/whenture-app
+export LOCATION=southeastasia
+export RG=<resource-group>
+export ENVIRONMENT=<containerapps-environment>
+export WORKSPACE=<log-analytics-workspace>
+export IDENTITY=<managed-identity>
+export SUBSCRIPTION=<subscription-id>
+export CF_ACCOUNT=<cloudflare-account-id>
+export CF_ZONE=<studiosc-dev-zone-id>
+export FILES_BUCKET=<files-bucket>
+export BACKUP_BUCKET=<backup-bucket>
+export R2_ENDPOINT="https://$CF_ACCOUNT.r2.cloudflarestorage.com"
+export PGSSLROOTCERT=system
+az account set --subscription "$SUBSCRIPTION"
+```
+
+## Going online, in this order
+
+Start only when STU-868 is merged and `main` is green. Each part below is one numbered block; do them in this order: 1, 2, 3, then 4 to 7, then 8, 9, 10.
+
+### 1. The resource group
+
+1. Register the providers and make the group:
+
+   ```sh
+   az provider register --namespace Microsoft.App --wait
+   az provider register --namespace Microsoft.OperationalInsights --wait
+   az group create --name "$RG" --location "$LOCATION" --output none
+   ```
+
+### 2. Identity and GitHub
+
+1. Make the managed identity and read its ids:
+
+   ```sh
+   az identity create --name "$IDENTITY" --resource-group "$RG" --location "$LOCATION" --output none
+   CLIENT_ID=$(az identity show --name "$IDENTITY" --resource-group "$RG" --query clientId --output tsv)
+   PRINCIPAL_ID=$(az identity show --name "$IDENTITY" --resource-group "$RG" --query principalId --output tsv)
+   TENANT_ID=$(az account show --query tenantId --output tsv)
+   ```
+
+2. Let deploys from the `production` environment sign in as it, and make it Contributor on the resource group only:
+
+   ```sh
+   az identity federated-credential create --name github-production \
+     --identity-name "$IDENTITY" --resource-group "$RG" \
+     --issuer https://token.actions.githubusercontent.com \
+     --subject repo:StudioSC-dev/whenture-app:environment:production \
+     --audiences api://AzureADTokenExchange --output none
+   az role assignment create --assignee-object-id "$PRINCIPAL_ID" \
+     --assignee-principal-type ServicePrincipal --role Contributor \
+     --scope "$(az group show --name "$RG" --query id --output tsv)" --output none
+   ```
+
+3. Make the environments `production` and `backup`, each usable from `main` only:
+
+   ```sh
+   for env in production backup; do
+     echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |
+       gh api --method PUT "repos/$REPO/environments/$env" --input -
+     gh api --method POST "repos/$REPO/environments/$env/deployment-branch-policies" \
+       -f name=main -f type=branch
+   done
+   ```
+
+4. Give `production` its variables (no secrets):
+
+   ```sh
+   gh variable set AZURE_CLIENT_ID --env production --repo "$REPO" --body "$CLIENT_ID"
+   gh variable set AZURE_TENANT_ID --env production --repo "$REPO" --body "$TENANT_ID"
+   gh variable set AZURE_SUBSCRIPTION_ID --env production --repo "$REPO" --body "$SUBSCRIPTION"
+   gh variable set AZURE_RESOURCE_GROUP --env production --repo "$REPO" --body "$RG"
+   ```
+
+   The `backup` secrets are set in parts 4 and 5.
+
+### 3. The first image
+
+1. Push the image only, from `main`:
+
+   ```sh
+   gh workflow run deploy.yml --repo "$REPO" --ref main -f image_only=true
+   RUN=$(gh run list --repo "$REPO" --workflow deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+   gh run watch "$RUN" --repo "$REPO" --exit-status
+   export FIRST_SHA=$(gh run view "$RUN" --repo "$REPO" --json headSha --jq .headSha)
+   ```
+
+2. Record `FIRST_SHA`. Its image and a checkout of it are used for everything below.
+
+3. On GitHub, in the organization's packages, open `whenture-api`, Package settings, and change its visibility to Public. Check that it pulls without credentials:
+
+   ```sh
+   docker logout ghcr.io
+   docker pull "ghcr.io/studiosc-dev/whenture-api:$FIRST_SHA"
+   ```
+
+### 4. Storage (AC4)
+
+1. If R2 is not switched on for the Cloudflare account, the owner switches it on in the dashboard first.
+
+2. Make the two private buckets, with a Cloudflare API token that may edit R2 (read into `CF_API_TOKEN`):
+
+   ```sh
+   cf() { printf 'Authorization: Bearer %s\n' "$CF_API_TOKEN" | curl -fsS -H @- "$@"; }
+   for bucket in "$FILES_BUCKET" "$BACKUP_BUCKET"; do
+     cf -X POST -H 'Content-Type: application/json' \
+       --data "$(jq -n --arg n "$bucket" '{name: $n, locationHint: "apac"}')" \
+       "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/r2/buckets" | jq .success
+   done
+   ```
+
+3. In the dashboard (R2, Manage API tokens), make one token per bucket: permission Object Read & Write, applied to that bucket only. Save each Access Key ID and Secret Access Key in the password manager as the files keys and the backup keys.
+
+4. Give the `backup` environment its bucket settings:
+
+   ```sh
+   read -rs BACKUP_KEY_ID; read -rs BACKUP_SECRET
+   printf '%s' "$R2_ENDPOINT" | gh secret set BACKUP_S3_ENDPOINT --env backup --repo "$REPO"
+   printf '%s' "$BACKUP_BUCKET" | gh secret set BACKUP_S3_BUCKET --env backup --repo "$REPO"
+   printf '%s' "$BACKUP_KEY_ID" | gh secret set BACKUP_S3_ACCESS_KEY_ID --env backup --repo "$REPO"
+   printf '%s' "$BACKUP_SECRET" | gh secret set BACKUP_S3_SECRET_ACCESS_KEY --env backup --repo "$REPO"
+   ```
+
+5. Check AC4. Both buckets are listed, and neither has public access (the managed public address is off and there is no custom domain):
+
+   ```sh
+   cf "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/r2/buckets" | jq -r '.result.buckets[].name'
+   for bucket in "$FILES_BUCKET" "$BACKUP_BUCKET"; do
+     cf "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/r2/buckets/$bucket/domains/managed" | jq .result.enabled
+     cf "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/r2/buckets/$bucket/domains/custom" | jq '.result.domains | length'
+   done
+   ```
+
+   Expect both names, `false` twice and `0` twice.
+
+6. Write a test object with each token, read it back, ask for it without credentials, and try each token on the other bucket:
+
+   ```sh
+   s3() { docker run --rm -i -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION=auto \
+     -v "$PWD:/w" -w /w amazon/aws-cli --endpoint-url "$R2_ENDPOINT" "$@"; }
+   head -c 1024 /dev/urandom > ac4.bin
+   read -rs FILES_KEY_ID; read -rs FILES_SECRET
+   for pair in "$FILES_BUCKET:$FILES_KEY_ID:$FILES_SECRET:$BACKUP_BUCKET" \
+               "$BACKUP_BUCKET:$BACKUP_KEY_ID:$BACKUP_SECRET:$FILES_BUCKET"; do
+     IFS=: read -r own AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY other <<<"$pair"
+     export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+     s3 s3api put-object --bucket "$own" --key check/ac4.bin --body ac4.bin --output text >/dev/null
+     s3 s3api get-object --bucket "$own" --key check/ac4.bin back.bin --output text >/dev/null
+     cmp ac4.bin back.bin && echo "$own: same bytes"
+     curl -s -o /dev/null -w "$own without credentials: %{http_code}\n" "$R2_ENDPOINT/$own/check/ac4.bin"
+     s3 s3api head-object --bucket "$other" --key check/ac4.bin >/dev/null 2>&1 \
+       && echo "$own token READ $other: FAIL" || echo "$own token refused on $other"
+     s3 s3api delete-object --bucket "$own" --key check/ac4.bin
+   done
+   rm -f ac4.bin back.bin
+   ```
+
+   Expect `same bytes` and `refused` for each bucket, and a 400 or 403 without credentials, never 200.
+
+### 5. Database (AC5)
+
+1. Read the owner URL: the direct endpoint (not the pooler), database `neondb`, ending in `?sslmode=verify-full`, with no `channel_binding`:
+
+   ```sh
+   read -rs OWNER_DATABASE_URL; export OWNER_DATABASE_URL
+   ```
+
+2. Run the migration from the recorded image, then the roles from a checkout of the recorded commit:
+
+   ```sh
+   docker run --rm -e OWNER_DATABASE_URL "ghcr.io/studiosc-dev/whenture-api:$FIRST_SHA" node dist/migrate.js
+   git worktree add --detach ../whenture-release "$FIRST_SHA"
+   (cd ../whenture-release && pnpm install --frozen-lockfile && pnpm db:roles)
+   ```
+
+3. Make the two logins, each with a new random password saved in the password manager first:
+
+   ```sh
+   export API_PASSWORD=$(openssl rand -hex 24) BACKUP_PASSWORD=$(openssl rand -hex 24)
+   # Save both in the password manager now.
+   psql "$OWNER_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+   \getenv api_password API_PASSWORD
+   \getenv backup_password BACKUP_PASSWORD
+   CREATE ROLE api_cloud LOGIN PASSWORD :'api_password' IN ROLE whenture_api;
+   CREATE ROLE backup_cloud LOGIN PASSWORD :'backup_password' IN ROLE whenture_backup;
+   SQL
+   ```
+
+4. Build the two connection strings from the owner URL's host and save them in the password manager:
+
+   ```sh
+   HOST=<direct-endpoint-host>
+   export API_DATABASE_URL="postgresql://api_cloud:$API_PASSWORD@$HOST/neondb?sslmode=verify-full&idle_timeout=60"
+   export BACKUP_DATABASE_URL="postgresql://backup_cloud:$BACKUP_PASSWORD@$HOST/neondb?sslmode=verify-full"
+   printf '%s' "$BACKUP_DATABASE_URL" | gh secret set BACKUP_DATABASE_URL --env backup --repo "$REPO"
+   ```
+
+5. Check AC5. The migration journal matches the one at the recorded commit, the six group roles exist, and each login is in its own group only, with no special rights:
+
+   ```sh
+   psql "$OWNER_DATABASE_URL" -At -c 'SELECT created_at FROM drizzle.__drizzle_migrations ORDER BY id' > db.txt
+   jq -r '.entries[].when' ../whenture-release/packages/db/migrations/meta/_journal.json > repo.txt
+   diff db.txt repo.txt && echo "journal matches"
+   psql "$OWNER_DATABASE_URL" -At <<'SQL'
+   SELECT string_agg(rolname, ' ' ORDER BY rolname) FROM pg_roles WHERE rolname LIKE 'whenture\_%' AND NOT rolcanlogin;
+   SELECT r.rolname, string_agg(g.rolname, ' ') FROM pg_roles r
+     JOIN pg_auth_members m ON m.member = r.oid JOIN pg_roles g ON g.oid = m.roleid
+     WHERE r.rolname IN ('api_cloud', 'backup_cloud') GROUP BY r.rolname ORDER BY 1;
+   SELECT rolname, rolsuper, rolcreaterole, rolcreatedb FROM pg_roles
+     WHERE rolname IN ('api_cloud', 'backup_cloud') ORDER BY 1;
+   SQL
+   ```
+
+   Expect `journal matches`; `whenture_analytics whenture_api whenture_backup whenture_notebook whenture_powersync whenture_scraper`; `api_cloud|whenture_api` and `backup_cloud|whenture_backup`; and `f|f|f` for both.
+
+6. `api_cloud` connects with `verify-full` and is refused outside its grants, and the server refuses a connection without TLS:
+
+   ```sh
+   psql "$API_DATABASE_URL" -At -c 'SELECT current_user'
+   psql "$API_DATABASE_URL" -At -c 'SELECT count(*) FROM drizzle.__drizzle_migrations'
+   psql "${API_DATABASE_URL%%\?*}?sslmode=disable" -At -c 'SELECT 1'
+   ```
+
+   Expect `api_cloud`, then `permission denied for schema drizzle`, then a refused connection.
+
+### 6. The two travelers
+
+1. Each traveler opens Google's OAuth 2.0 Playground, picks the scope `openid`, authorizes, exchanges the code for tokens, and copies the `id_token`. Read its subject locally, never into a log, the repo or a ticket:
+
+   ```sh
+   read -rs ID_TOKEN
+   printf '%s' "$ID_TOKEN" | jq -rR 'split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | @base64d | fromjson | .sub'
+   ```
+
+2. With both subjects in the shell (`read -rs SUBJECT_ONE`, `read -rs SUBJECT_TWO`, both exported), add the two users and identities in one transaction:
+
+   ```sh
+   psql "$OWNER_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+   \getenv one SUBJECT_ONE
+   \getenv two SUBJECT_TWO
+   BEGIN;
+   WITH u AS (INSERT INTO app.app_user DEFAULT VALUES RETURNING id)
+     INSERT INTO app.user_identity (user_id, issuer, subject) SELECT id, 'https://accounts.google.com', :'one' FROM u;
+   WITH u AS (INSERT INTO app.app_user DEFAULT VALUES RETURNING id)
+     INSERT INTO app.user_identity (user_id, issuer, subject) SELECT id, 'https://accounts.google.com', :'two' FROM u;
+   COMMIT;
+   SELECT (SELECT count(*) FROM app.app_user), (SELECT count(*) FROM app.user_identity),
+     (SELECT count(*) FROM app.user_identity WHERE issuer = 'https://accounts.google.com');
+   SQL
+   ```
+
+   Expect `2|2|2` (the last part of AC5).
+
+3. For the refusal check in AC7, the owner adds a third Google account of their own as a test user of the Google client. It is never added to `app.user_identity`, and it is removed from the test users right after that check, whatever the result.
+
+### 7. Azure (AC6)
+
+1. The log workspace, with a daily cap of 0.1 GB, and the Container Apps environment on the Consumption plan:
+
+   ```sh
+   az monitor log-analytics workspace create --resource-group "$RG" --workspace-name "$WORKSPACE" \
+     --location "$LOCATION" --quota 0.1 --output none
+   WS_ID=$(az monitor log-analytics workspace show --resource-group "$RG" --workspace-name "$WORKSPACE" --query customerId --output tsv)
+   WS_KEY=$(az monitor log-analytics workspace get-shared-keys --resource-group "$RG" --workspace-name "$WORKSPACE" --query primarySharedKey --output tsv)
+   az containerapp env create --name "$ENVIRONMENT" --resource-group "$RG" --location "$LOCATION" \
+     --enable-workload-profiles false --logs-workspace-id "$WS_ID" --logs-workspace-key "$WS_KEY" --output none
+   ```
+
+2. Read the remaining secrets: the Google client id and secret, and the files bucket's keys.
+
+   ```sh
+   read -rs OIDC_CLIENT_ID; read -rs OIDC_CLIENT_SECRET; read -rs FILES_KEY_ID; read -rs FILES_SECRET
+   ```
+
+3. The app. Every secret value is a Container Apps secret and the setting refers to it:
+
+   ```sh
+   az containerapp create --name whenture-api --resource-group "$RG" --environment "$ENVIRONMENT" \
+     --image "ghcr.io/studiosc-dev/whenture-api:$FIRST_SHA" \
+     --cpu 0.25 --memory 0.5Gi --min-replicas 0 --max-replicas 1 \
+     --ingress external --target-port 8080 --transport http \
+     --scale-rule-name http --scale-rule-type http --scale-rule-http-concurrency 10 \
+     --secrets api-database-url="$API_DATABASE_URL" oidc-client-secret="$OIDC_CLIENT_SECRET" \
+       files-key-id="$FILES_KEY_ID" files-secret="$FILES_SECRET" \
+     --env-vars API_DATABASE_URL=secretref:api-database-url \
+       APP_ORIGIN=https://whenture.studiosc.dev \
+       OIDC_ISSUER=https://accounts.google.com \
+       OIDC_AUDIENCE="$OIDC_CLIENT_ID" OIDC_CLIENT_ID="$OIDC_CLIENT_ID" \
+       OIDC_CLIENT_SECRET=secretref:oidc-client-secret \
+       OIDC_JWKS_URL=https://www.googleapis.com/oauth2/v3/certs \
+       PLACES_PROVIDER=osm FLIGHTS_PROVIDER=none FILES_STORE=s3 \
+       FILES_S3_ENDPOINT="$R2_ENDPOINT" FILES_S3_REGION=auto FILES_S3_BUCKET="$FILES_BUCKET" \
+       FILES_S3_ACCESS_KEY_ID=secretref:files-key-id FILES_S3_SECRET_ACCESS_KEY=secretref:files-secret \
+     --output none
+   az containerapp ingress update --name whenture-api --resource-group "$RG" --allow-insecure false --output none
+   ```
+
+   No `FEATURE_*` is set (an empty one stops the API). `FLIGHTS_PROVIDER` stays `none` until STU-958 lands.
+
+4. Add the liveness and readiness probes on `GET /healthz`. The command line has no flags for probes, so patch the container with the probes added (no secret value is in this request):
+
+   ```sh
+   APP_ID=$(az containerapp show --name whenture-api --resource-group "$RG" --query id --output tsv)
+   az containerapp show --name whenture-api --resource-group "$RG" --query properties.template.containers --output json |
+     jq '{properties: {template: {containers: (.[0].probes = [
+           {type: "Liveness", httpGet: {path: "/healthz", port: 8080}, periodSeconds: 30},
+           {type: "Readiness", httpGet: {path: "/healthz", port: 8080}, periodSeconds: 10}
+         ])}}}' > probes.json
+   az rest --method patch --uri "https://management.azure.com$APP_ID?api-version=2024-03-01" --body @probes.json --output none
+   rm probes.json
+   ```
+
+5. The migration job, with the owner URL as its only secret:
+
+   ```sh
+   az containerapp job create --name whenture-migrate --resource-group "$RG" --environment "$ENVIRONMENT" \
+     --trigger-type Manual --replica-timeout 600 --replica-retry-limit 0 \
+     --parallelism 1 --replica-completion-count 1 \
+     --image "ghcr.io/studiosc-dev/whenture-api:$FIRST_SHA" --cpu 0.25 --memory 0.5Gi \
+     --command node dist/migrate.js \
+     --secrets owner-database-url="$OWNER_DATABASE_URL" \
+     --env-vars OWNER_DATABASE_URL=secretref:owner-database-url --output none
+   ```
+
+6. Check AC6 by reading everything back:
+
+   ```sh
+   az group show --name "$RG" --query location --output tsv
+   az containerapp env show --name "$ENVIRONMENT" --resource-group "$RG" \
+     --query '{location: location, profiles: properties.workloadProfiles}'
+   az containerapp show --name whenture-api --resource-group "$RG" --query '{
+     cpu: properties.template.containers[0].resources.cpu,
+     memory: properties.template.containers[0].resources.memory,
+     min: properties.template.scale.minReplicas, max: properties.template.scale.maxReplicas,
+     external: properties.configuration.ingress.external, port: properties.configuration.ingress.targetPort,
+     insecure: properties.configuration.ingress.allowInsecure,
+     probes: properties.template.containers[0].probes[].{type: type, path: httpGet.path},
+     image: properties.template.containers[0].image,
+     rules: properties.template.scale.rules,
+     settings: properties.template.containers[0].env[].{name: name, value: value, secret: secretRef},
+     secrets: properties.configuration.secrets[].name}'
+   az containerapp job show --name whenture-migrate --resource-group "$RG" --query '{
+     image: properties.template.containers[0].image, command: properties.template.containers[0].command,
+     settings: properties.template.containers[0].env, secrets: properties.configuration.secrets[].name}'
+   az monitor log-analytics workspace show --resource-group "$RG" --workspace-name "$WORKSPACE" \
+     --query workspaceCapping.dailyQuotaGb
+   az role assignment list --all --assignee "$PRINCIPAL_ID" --query '[].{role: roleDefinitionName, scope: scope}'
+   az identity federated-credential list --identity-name "$IDENTITY" --resource-group "$RG" --query '[].subject'
+   ```
+
+   Expect Southeast Asia, no workload profiles (Consumption only), 0.25 and 0.5Gi, 0 and 1, external on 8080, insecure false, both probes on `/healthz`, the image tag equal to `FIRST_SHA`, an HTTP rule with concurrency 10, every secret setting a `secretRef` with no value, `FLIGHTS_PROVIDER=none` and no `FEATURE_*`; the job on the same image with `node dist/migrate.js` and one secret; a cap of 0.1; one role assignment, Contributor on the resource group; and the subject `repo:StudioSC-dev/whenture-app:environment:production`. The image pull without credentials is part 3, step 3; the DNS-only record is part 8.
+
+### 8. The address
+
+1. Read the app's generated name and its verification id, then make the two Cloudflare records (a token that may edit DNS for the zone, in `CF_API_TOKEN`). The CNAME is DNS only: a proxied record blocks the certificate and its renewal.
+
+   ```sh
+   FQDN=$(az containerapp show --name whenture-api --resource-group "$RG" --query properties.configuration.ingress.fqdn --output tsv)
+   VERIFY=$(az containerapp show --name whenture-api --resource-group "$RG" --query properties.customDomainVerificationId --output tsv)
+   records="https://api.cloudflare.com/client/v4/zones/$CF_ZONE/dns_records"
+   cf -X POST -H 'Content-Type: application/json' "$records" \
+     --data "$(jq -n --arg c "$FQDN" '{type: "CNAME", name: "whenture", content: $c, proxied: false, ttl: 1}')" | jq .success
+   cf -X POST -H 'Content-Type: application/json' "$records" \
+     --data "$(jq -n --arg c "$VERIFY" '{type: "TXT", name: "asuid.whenture", content: $c, ttl: 1}')" | jq .success
+   ```
+
+2. Add the address to the app with a free managed certificate:
+
+   ```sh
+   az containerapp hostname add --name whenture-api --resource-group "$RG" --hostname whenture.studiosc.dev --output none
+   az containerapp hostname bind --name whenture-api --resource-group "$RG" --hostname whenture.studiosc.dev \
+     --environment "$ENVIRONMENT" --validation-method CNAME --output none
+   cf "$records?name=whenture.studiosc.dev&type=CNAME" | jq '.result[0].proxied'
+   ```
+
+   Expect `false` (AC6's last item).
+
+### 9. The first full deploy
+
+1. `main` must still point to the recorded commit; if it has moved, stop and report.
+
+   ```sh
+   test "$(git ls-remote "https://github.com/$REPO" refs/heads/main | cut -f1)" = "$FIRST_SHA" && echo "main is FIRST_SHA"
+   gh workflow run deploy.yml --repo "$REPO" --ref main -f image_only=false
+   RUN=$(gh run list --repo "$REPO" --workflow deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+   test "$(gh run view "$RUN" --repo "$REPO" --json headSha --jq .headSha)" = "$FIRST_SHA" && echo "run is FIRST_SHA"
+   gh run watch "$RUN" --repo "$REPO" --exit-status
+   ```
+
+### 10. Switch the schedules on
+
+1. Set the repository variable last:
+
+   ```sh
+   gh variable set WHENTURE_LIVE --repo "$REPO" --body true
+   ```
+
+## Checks after going online
+
+### AC7: both travelers can use it
+
+1. The certificate is valid for the name, and plain HTTP does not serve the app:
+
+   ```sh
+   curl -sv -o /dev/null https://whenture.studiosc.dev/ 2>&1 | grep -E 'subject:|expire date:|HTTP/'
+   openssl s_client -connect whenture.studiosc.dev:443 -servername whenture.studiosc.dev </dev/null 2>/dev/null |
+     openssl x509 -noout -subject -ext subjectAltName -enddate
+   curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' --max-time 30 http://whenture.studiosc.dev/
+   ```
+
+   Expect the name in the certificate and an end date in the future, and for `http://` a redirect to `https://` or no connection, never a 200.
+
+2. Each traveler signs in on their own phone, lands where they started, and sees the trip list (empty at first). Opening `https://whenture.studiosc.dev/v1/me` in that browser answers 200. The owner creates a trip and a booking.
+
+3. The third Google account (part 6, step 3) signs in, reaches the callback and is sent back with `unknown_user`. The counts stay at 2 (part 6, step 2's last query). Remove that account from the Google test users.
+
+4. Upload a PDF to the booking in the app, download it, and compare:
+
+   ```sh
+   sha256sum original.pdf downloaded.pdf
+   export AWS_ACCESS_KEY_ID="$FILES_KEY_ID" AWS_SECRET_ACCESS_KEY="$FILES_SECRET"
+   s3 s3api list-objects-v2 --bucket "$FILES_BUCKET" --prefix booking-files/ --query 'Contents[].Key'
+   ```
+
+   Expect the same two hashes and the object's key under `booking-files/`.
+
+5. After the first day, one query over the app's logs for anything that must not be there:
+
+   ```sh
+   az monitor log-analytics query --workspace "$WS_ID" --analytics-query "
+     ContainerAppConsoleLogs_CL | union ContainerAppSystemLogs_CL
+     | where TimeGenerated > ago(1d)
+     | where Log_s has 'callback?' or Log_s has 'code=' or Log_s has '__Host-' or Log_s has '@'
+         or Log_s has '$SUBJECT_ONE' or Log_s has '$SUBJECT_TWO'
+     | count"
+   ```
+
+   Expect a count of 0.
+
+### AC8: it sleeps, and it wakes fast enough
+
+1. Before each of six trials (three of `GET /`, three of the signed-in trip list), wait more than 10 minutes with no requests, then check nothing is running:
+
+   ```sh
+   REV=$(az containerapp show --name whenture-api --resource-group "$RG" --query properties.latestRevisionName --output tsv)
+   az containerapp replica list --name whenture-api --resource-group "$RG" --revision "$REV" --query 'length(@)'
+   printf 'Authorization: Bearer %s\n' "$NEON_API_KEY" | curl -fsS -H @- \
+     "https://console.neon.tech/api/v2/projects/<neon-project-id>/endpoints" | jq -r '.endpoints[].current_state'
+   ```
+
+   Expect `0` replicas and `idle`.
+
+2. A trial of `GET /`, from sending the request to the full 200 answer:
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code} %{time_total}\n' --max-time 120 https://whenture.studiosc.dev/
+   ```
+
+3. A trial of the trip list: with a valid session on the phone, open the trip list and time until the trips show, the automatic retries included. A final load error is a failed trial: stop and report. A trial disturbed by other traffic is thrown away and repeated. If any cold load takes more than 30 s, stop and report before PR 2. The six times go into PR 2.
+
+### AC9: deploys are repeatable and roll back
+
+1. A second run on the same commit (after checking `main` is still `FIRST_SHA`, as in part 9) leaves the same image and settings. Read both before and after the run and compare:
+
+   ```sh
+   state() { az containerapp show --name whenture-api --resource-group "$RG" --query '{
+     image: properties.template.containers[0].image, env: properties.template.containers[0].env}' --output json; }
+   state > before.json
+   gh workflow run deploy.yml --repo "$REPO" --ref main -f image_only=false   # then watch it as in part 9
+   state > after.json
+   diff before.json after.json && echo "same image and settings"
+   ```
+
+2. A run from another branch stops before any push or Azure call:
+
+   ```sh
+   gh workflow run deploy.yml --repo "$REPO" --ref <other-branch> -f image_only=false
+   ```
+
+   Expect the run to be refused by the `production` branch policy, or to fail in its first step, with no push and no Azure step run.
+
+3. A deploy whose migration fails leaves the running revision alone. Break the job's owner URL once, run a deploy, then put it back:
+
+   ```sh
+   REV_BEFORE=$(az containerapp show --name whenture-api --resource-group "$RG" --query properties.latestReadyRevisionName --output tsv)
+   az containerapp job secret set --name whenture-migrate --resource-group "$RG" \
+     --secrets owner-database-url="postgresql://nobody:wrong@localhost/none" --output none
+   gh workflow run deploy.yml --repo "$REPO" --ref main -f image_only=false   # expect it to fail at the migration
+   test "$(az containerapp show --name whenture-api --resource-group "$RG" --query properties.latestReadyRevisionName --output tsv)" = "$REV_BEFORE" \
+     && echo "revision untouched"
+   az containerapp job secret set --name whenture-migrate --resource-group "$RG" \
+     --secrets owner-database-url="$OWNER_DATABASE_URL" --output none
+   ```
+
+4. After PR 2 merges and its deploy runs (below), check the rollback both ways with the two recorded tags, using [Roll back](#roll-back).
+
+### AC10: uptime and backups run
+
+1. A manual uptime run against the real address passes, and one against `https://example.invalid` fails; the owner confirms the failure email for that run arrived:
+
+   ```sh
+   gh workflow run uptime.yml --repo "$REPO" --ref main
+   gh workflow run uptime.yml --repo "$REPO" --ref main -f base_url=https://example.invalid
+   ```
+
+2. The last commit that changed `uptime.yml`'s schedule is by the owner's GitHub account, which is where GitHub sends failed scheduled runs:
+
+   ```sh
+   git log -1 --format='%an %ae' -G 'cron:' -- .github/workflows/uptime.yml
+   ```
+
+3. The first scheduled uptime run after `WHENTURE_LIVE` is set passes:
+
+   ```sh
+   gh run list --repo "$REPO" --workflow uptime.yml --event schedule --limit 1
+   ```
+
+4. A manual backup run uploads a dump and its manifest, and `age-check` passes. Record the dump's key:
+
+   ```sh
+   gh workflow run backup.yml --repo "$REPO" --ref main
+   export AWS_ACCESS_KEY_ID="$BACKUP_KEY_ID" AWS_SECRET_ACCESS_KEY="$BACKUP_SECRET"
+   s3 s3api list-objects-v2 --bucket "$BACKUP_BUCKET" --prefix backups/ --query 'Contents[].Key'
+   ```
+
+   Expect `backups/whenture-<UTC>.dump` and the matching `.manifest.json`.
+
+5. Restore that dump into a throwaway local Postgres 18 from a checkout of the release, and its checks pass:
+
+   ```sh
+   docker run -d --name whenture-restore-check -p 127.0.0.1:55432:5432 \
+     -e POSTGRES_PASSWORD=throwaway -e POSTGRES_DB=restore postgres:18
+   export RESTORE_OWNER_DATABASE_URL=postgresql://postgres:throwaway@127.0.0.1:55432/restore
+   export RESTORE_BACKUP_KEY=backups/whenture-<UTC>.dump
+   export BACKUP_S3_ENDPOINT="$R2_ENDPOINT" BACKUP_S3_REGION=auto BACKUP_S3_BUCKET="$BACKUP_BUCKET" \
+     BACKUP_S3_ACCESS_KEY_ID="$BACKUP_KEY_ID" BACKUP_S3_SECRET_ACCESS_KEY="$BACKUP_SECRET" \
+     PG_RESTORE_BIN="$PWD/packages/backup/pg18/pg_restore"
+   pnpm --filter @whenture/backup restore
+   docker rm -f whenture-restore-check
+   ```
+
+   Expect `READY FOR CUTOVER`.
+
+6. The first scheduled backup run the next day passes:
+
+   ```sh
+   gh run list --repo "$REPO" --workflow backup.yml --event schedule --limit 1
+   ```
+
+## Deploy a release
+
+Every release is a manual run on `main`. Nothing deploys on merge.
+
+1. Check `main` is the commit you mean to deploy, and that CI passed on it.
+2. Start the run and watch it:
+
+   ```sh
+   gh workflow run deploy.yml --repo "$REPO" --ref main -f image_only=false
+   RUN=$(gh run list --repo "$REPO" --workflow deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+   gh run watch "$RUN" --repo "$REPO" --exit-status
+   ```
+
+3. Record the deployed SHA (`gh run view "$RUN" --json headSha --jq .headSha`). The run fails without touching the app if the migration fails.
+
+The first deploy after PR 2 runs on `main` at PR 2's merge commit. That commit (`SECOND_SHA`) and `FIRST_SHA` are the two tags of the rollback check.
+
+## Roll back
+
+Point the app at the previous image tag. The tags are commit SHAs; `gh run list --workflow deploy.yml` shows the earlier runs and their commits.
+
+1. Make the previous tag active and check it:
+
+   ```sh
+   az containerapp update --name whenture-api --resource-group "$RG" \
+     --image "ghcr.io/studiosc-dev/whenture-api:<previous-sha>" --output none
+   az containerapp show --name whenture-api --resource-group "$RG" --query properties.template.containers[0].image --output tsv
+   curl -fsS --max-time 90 https://whenture.studiosc.dev/healthz
+   ```
+
+2. A rollback does not undo a migration. Migrations only add, so an older image runs on a newer schema; if one ever does not, restore from a backup instead (`backup-restore.md`).
+
+3. The rollback check of AC9, after PR 2's deploy: make `FIRST_SHA` active, check `/healthz`; then make `SECOND_SHA` active again, check `/healthz`; record both tags.
+
+## Rotate a secret
+
+Save each new value in the password manager first, then copy it.
+
+1. **The API's database password.** `ALTER ROLE api_cloud PASSWORD :'new'` as the owner (with `\getenv`, as in part 5), build the new URL, then:
+
+   ```sh
+   az containerapp secret set --name whenture-api --resource-group "$RG" --secrets api-database-url="$API_DATABASE_URL" --output none
+   az containerapp revision restart --name whenture-api --resource-group "$RG" \
+     --revision "$(az containerapp show --name whenture-api --resource-group "$RG" --query properties.latestRevisionName --output tsv)"
+   ```
+
+2. **The owner password.** Reset it in the Neon console, then update the migration job's secret:
+
+   ```sh
+   az containerapp job secret set --name whenture-migrate --resource-group "$RG" \
+     --secrets owner-database-url="$OWNER_DATABASE_URL" --output none
+   ```
+
+3. **The backup login's password.** `ALTER ROLE backup_cloud PASSWORD :'new'` as the owner, then:
+
+   ```sh
+   printf '%s' "$BACKUP_DATABASE_URL" | gh secret set BACKUP_DATABASE_URL --env backup --repo "$REPO"
+   ```
+
+4. **The Google client secret.** Add a new secret to the Google client, set it with `az containerapp secret set ... --secrets oidc-client-secret="$OIDC_CLIENT_SECRET"`, restart the revision as in step 1, check a sign-in, then delete the old secret in Google.
+
+5. **The files bucket's keys.** Make a new R2 token for that bucket only, set `files-key-id` and `files-secret` with `az containerapp secret set`, restart the revision, check a file download, then delete the old token.
+
+6. **The backup bucket's keys.** Make a new R2 token for that bucket only, set `BACKUP_S3_ACCESS_KEY_ID` and `BACKUP_S3_SECRET_ACCESS_KEY` with `gh secret set --env backup` as in part 4, run the backup by hand, then delete the old token.
+
+7. **Azure sign-in for deploys** has no secret to rotate: it is the federated credential of part 2. **`GITHUB_TOKEN`** is made for each run by GitHub.
+
+## Turn the app off and on
+
+1. Off: no replica can start, and the uptime check stops failing for it:
+
+   ```sh
+   az containerapp update --name whenture-api --resource-group "$RG" --min-replicas 0 --max-replicas 0 --output none
+   gh workflow disable uptime.yml --repo "$REPO"
+   ```
+
+   If Azure refuses a maximum of 0, deactivate the active revision instead: `az containerapp revision deactivate --name whenture-api --resource-group "$RG" --revision <revision>`.
+
+2. On again:
+
+   ```sh
+   az containerapp update --name whenture-api --resource-group "$RG" --min-replicas 0 --max-replicas 1 --output none
+   curl -fsS --max-time 90 https://whenture.studiosc.dev/healthz
+   gh workflow enable uptime.yml --repo "$REPO"
+   ```
+
+The database, the buckets and the nightly backup are not affected either way. GitHub turns off the schedules of a public repository after 60 days without activity; `gh workflow enable` turns them on again.
