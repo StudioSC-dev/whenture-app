@@ -196,8 +196,10 @@ describe("a request during a broken connection settles", () => {
    * A request started from the "error" reaches its first statement before the "close", with no
    * timing involved. `events` records the order: the driver's own "error" handling, then this
    * test's; the driver dispatching the request's statement ("submitted"); a connection taking a
-   * statement ("assigned"); the socket's "close". `unsafe` only builds a statement: the driver
-   * dispatches it later, by calling the statement's `handler`, so that call is what is recorded.
+   * statement ("assigned", with whose backend); the socket's "close". `unsafe` only builds a
+   * statement: the driver dispatches it later, by calling the statement's `handler`, and sets its
+   * `state` to the backend of the connection that takes it, even if it never sends it. Those two
+   * are what is recorded.
    *
    * `active` is the path of the read that is running when the reset comes, or null for an idle
    * connection.
@@ -216,7 +218,19 @@ describe("a request during a broken connection settles", () => {
           one.db.$client.unsafe = new Proxy(submit, {
             apply(target, self, args) {
               const statement = Reflect.apply(target, self, args);
-              const dispatched = statement as unknown as { handler: (q: unknown) => void };
+              const dispatched = statement as unknown as {
+                handler: (q: unknown) => void;
+                state: { pid: number | null } | null;
+              };
+              let { state } = dispatched;
+              Object.defineProperty(dispatched, "state", {
+                get: () => state,
+                set(backend: typeof state) {
+                  state = backend;
+                  if (!broken || backend === null) return;
+                  events.push(`assigned to the ${backend.pid === pid ? "lost" : "new"} backend`);
+                },
+              });
               dispatched.handler = new Proxy(dispatched.handler, {
                 apply(handler, owner, queries) {
                   if (broken) events.push("submitted");
@@ -270,6 +284,9 @@ describe("a request during a broken connection settles", () => {
               expect(seen(await readTrip(one))).toEqual(expected.trip);
               expect(seen(await readList(one))).toEqual(expected.list);
             }
+            expect(events).not.toContain("assigned to the lost backend");
+            // The probe works: it saw the follow-ups' statements taken by the new connection.
+            expect(events).toContain("assigned to the new backend");
             expect(await one.backend()).not.toBe(pid);
             await expectNothingUncaught(uncaught);
           } finally {
@@ -277,12 +294,7 @@ describe("a request during a broken connection settles", () => {
             await lock?.release();
           }
         },
-        {
-          onQuery: () => {
-            if (broken) events.push("assigned");
-          },
-          testRoutes: legCount,
-        },
+        { testRoutes: legCount },
       );
     } finally {
       sockets.restore();
