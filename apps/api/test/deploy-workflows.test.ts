@@ -373,6 +373,19 @@ function backupProblems(w: Workflow): string[] {
   const ageAt = steps.findIndex((s) => s.run === "pnpm --filter @whenture/backup age-check");
   const backup = steps[backupAt];
   if (backup === undefined) problems.push("does not run backup");
+  // The host and the user are masked first: GitHub masks the URL only as a whole.
+  const maskAt = steps.findIndex((s) => (s.run ?? "").includes("::add-mask::"));
+  const mask = steps[maskAt];
+  if (
+    mask === undefined ||
+    maskAt > backupAt ||
+    mask.env?.BACKUP_DATABASE_URL !== `\${{ secrets.BACKUP_DATABASE_URL }}` ||
+    !/\burl\.hostname\b/.test(mask.run ?? "") ||
+    !/\burl\.username\b/.test(mask.run ?? "")
+  )
+    problems.push("the database host and user are not masked before the backup");
+  if (steps.some((s) => /\bset -[a-z]*x|\bbash -[a-z]*x|set -o xtrace/.test(s.run ?? "")))
+    problems.push("a step traces its commands");
   else if (!/\/packages\/backup\/pg18\/pg_dump$/.test(String(backup.env?.PG_DUMP_BIN ?? "")))
     problems.push("backup does not use the pg18 wrapper");
   if (ageAt < 0 || ageAt < backupAt) problems.push("age-check does not run after backup");
@@ -566,6 +579,31 @@ describe("uptime.yml and backup.yml are scheduled safely", () => {
       "BACKUP_S3_ENDPOINT",
       "BACKUP_S3_SECRET_ACCESS_KEY",
     ]);
+  });
+
+  it("backup.yml masks the database host, its endpoint id and the user, and prints nothing else", async () => {
+    const mask = (onlyJob(backup).steps ?? []).find((s) => (s.run ?? "").includes("::add-mask::"));
+    const run = mask?.run ?? "";
+    const password = "pw-not-in-the-log";
+    const url = `postgresql://whenture_backup:${password}@ep-made-up-123456-pooler.example.test/neondb?sslmode=verify-full`;
+    const result = await bash(run, { BACKUP_DATABASE_URL: url });
+    expect(result.code, result.out).toBe(0);
+    expect(result.out.trim().split("\n").sort()).toEqual(
+      [
+        "::add-mask::ep-made-up-123456",
+        "::add-mask::ep-made-up-123456-pooler",
+        "::add-mask::ep-made-up-123456-pooler.example.test",
+        "::add-mask::whenture_backup",
+      ].sort(),
+    );
+    expect(result.out).not.toContain(password);
+    // A URL that doesn't parse, or has no user, fails without printing any of it.
+    for (const bad of ["not a url with secret-part", "postgresql://only-host.example.test/db"]) {
+      const failed = await bash(run, { BACKUP_DATABASE_URL: bad });
+      expect(failed.code, bad).not.toBe(0);
+      expect(failed.out).not.toContain("secret-part");
+      expect(failed.out).not.toContain("only-host");
+    }
   });
 
   describe("the uptime check, run against a local server", () => {
@@ -1111,6 +1149,39 @@ describe("each rule fails on a broken copy", () => {
           if (step) step.if = "success() && github.event_name == 'schedule'";
         },
         "step The newest verified backup is recent has a condition",
+      ],
+      [
+        (w) => {
+          w.jobs = {
+            backup: {
+              ...job(w),
+              steps: steps(w).filter((s) => !(s.run ?? "").includes("::add-mask::")),
+            },
+          };
+        },
+        "the database host and user are not masked before the backup",
+      ],
+      [
+        (w) => {
+          const all = steps(w);
+          const mask = all.find((s) => (s.run ?? "").includes("::add-mask::")) as Step;
+          w.jobs = { backup: { ...job(w), steps: [...all.filter((s) => s !== mask), mask] } };
+        },
+        "the database host and user are not masked before the backup",
+      ],
+      [
+        (w) => {
+          const mask = steps(w).find((s) => (s.run ?? "").includes("::add-mask::")) as Step;
+          mask.run = (mask.run ?? "").replaceAll("url.hostname", "url.host");
+        },
+        "the database host and user are not masked before the backup",
+      ],
+      [
+        (w) => {
+          const mask = steps(w).find((s) => (s.run ?? "").includes("::add-mask::")) as Step;
+          mask.run = `set -x\n${mask.run ?? ""}`;
+        },
+        "a step traces its commands",
       ],
     ];
     for (const [change, problem] of backupCases) {

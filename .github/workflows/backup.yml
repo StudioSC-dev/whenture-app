@@ -42,6 +42,36 @@ jobs:
           printf 'FROM postgres:18\nCOPY root.crt /root/.postgresql/root.crt\n' > "$dir/Dockerfile"
           docker build --quiet --tag whenture-pg18-verify "$dir"
 
+      - name: Mask the database host and user in this run's log
+        # GitHub masks a secret only as a whole. pg_dump's last lines, which a failed backup prints,
+        # can name the server or the login on their own, and this repository's run logs are public.
+        # Nothing here prints the URL or its parts, only the mask commands that hide them.
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module -e '
+            let url;
+            try {
+              url = new URL(process.env.BACKUP_DATABASE_URL ?? "");
+            } catch {
+              console.log("the backup database URL does not parse");
+              process.exit(1);
+            }
+            const host = url.hostname;
+            const label = host.split(".")[0] ?? "";
+            const parts = [host, label, label.replace(/-pooler$/, ""), url.username];
+            try {
+              parts.push(decodeURIComponent(url.username));
+            } catch {}
+            if (host === "" || url.username === "") {
+              console.log("the backup database URL has no host or no user");
+              process.exit(1);
+            }
+            for (const part of new Set(parts)) if (part !== "") console.log(`::add-mask::${part}`);
+          '
+
       - name: Back up the database to the backup bucket
         env:
           BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
