@@ -569,6 +569,118 @@ describe("deploy.yml is safe to have in a public repo", () => {
         expect(` ${poll} `).toContain(" --job-execution-name whenture-migrate-1 ");
     });
   });
+
+  describe("the health wait, run with a fake az, curl and sleep", () => {
+    const IMAGE = "ghcr.io/studiosc-dev/whenture-api:0123abc";
+    let dir = "";
+    beforeAll(() => {
+      dir = mkdtempSync(join(tmpdir(), "whenture-fake-wait-"));
+      const fakes: Record<string, string[]> = {
+        // Each poll reads the next line of the image, health, body and code files (the last repeats).
+        az: [
+          "#!/usr/bin/env bash",
+          'case "$*" in',
+          "  *ingress.fqdn*) echo app.example.test ;;",
+          "  *latestReadyRevisionName*) echo whenture-api--rev2 ;;",
+          '  *"containers[0].image"*) sed -n "$(cat "$WAIT_POLL")p" "$WAIT_IMAGE" ;;',
+          '  *healthState*) sed -n "$(cat "$WAIT_POLL")p" "$WAIT_HEALTH" ;;',
+          "  *) exit 1 ;;",
+          "esac",
+        ],
+        curl: [
+          "#!/usr/bin/env bash",
+          'n=$(( $(cat "$WAIT_POLL") + 1 )); echo "$n" > "$WAIT_POLL"',
+          `body=$(sed -n "\${n}p" "$WAIT_BODY"); code=$(sed -n "\${n}p" "$WAIT_CODE")`,
+          '[ "$code" = none ] && exit 7',
+          'printf "%s\\n%s" "$body" "$code"',
+        ],
+        sleep: ["#!/bin/sh", "exit 0"],
+      };
+      for (const [name, lines] of Object.entries(fakes)) {
+        writeFileSync(join(dir, name), `${lines.join("\n")}\n`);
+        chmodSync(join(dir, name), 0o755);
+      }
+    });
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    type Poll = { image?: string; health?: string; body?: string; code?: string };
+    const OK: Required<Poll> = {
+      image: IMAGE,
+      health: "Healthy",
+      body: '{"ok":true}',
+      code: "200",
+    };
+
+    /** Runs a wait script over these polls (the last one repeats) and counts the polls it made. */
+    async function runWait(script: string, polls: Poll[]) {
+      const run = mkdtempSync(join(dir, "run-"));
+      const all = Array.from({ length: 40 }, (_, i) => ({
+        ...OK,
+        ...polls[Math.min(i, polls.length - 1)],
+      }));
+      for (const key of ["image", "health", "body", "code"] as const)
+        writeFileSync(join(run, key), all.map((p) => `${p[key]}\n`).join(""));
+      writeFileSync(join(run, "poll"), "0\n");
+      const result = await bash(script, {
+        PATH: `${dir}:${process.env.PATH ?? ""}`,
+        WAIT_POLL: join(run, "poll"),
+        WAIT_IMAGE: join(run, "image"),
+        WAIT_HEALTH: join(run, "health"),
+        WAIT_BODY: join(run, "body"),
+        WAIT_CODE: join(run, "code"),
+        IMAGE,
+        AZURE_RESOURCE_GROUP: "group",
+      });
+      return { ...result, polls: Number(readFileSync(join(run, "poll"), "utf8")) };
+    }
+
+    /** What is wrong with a wait script, found by running it. */
+    async function waitProblems(script: string): Promise<string[]> {
+      const problems: string[] = [];
+      if ((await runWait(script, [OK])).code !== 0) problems.push("does not pass the new image");
+      const later = await runWait(script, [{ health: "Unhealthy" }, { image: "old" }, OK]);
+      if (later.code !== 0 || later.polls !== 3) problems.push("does not pass once it is ready");
+      const failing: [string, Poll][] = [
+        ["a healthy revision on another image", { image: "ghcr.io/studiosc-dev/whenture-api:old" }],
+        ["an unhealthy target", { health: "Unhealthy" }],
+        ["a target with no health yet", { health: "" }],
+        ["a 503", { code: "503" }],
+        ['{"ok":false}', { body: '{"ok":false}' }],
+        ["an extra field", { body: '{"ok":true,"x":1}' }],
+        ["no answer", { code: "none" }],
+      ];
+      for (const [name, poll] of failing) {
+        const result = await runWait(script, [poll]);
+        if (result.code === 0) problems.push(`passes ${name}`);
+        else if (result.polls !== 30)
+          problems.push(`gives up on ${name} after ${result.polls} polls`);
+      }
+      return problems;
+    }
+
+    const wait = () => steps.find((s) => /healthState/.test(s.run ?? ""))?.run ?? "";
+
+    it('passes only for the new image, Healthy, with 200 {"ok":true}, and fails after 30 polls otherwise', async () => {
+      expect(await waitProblems(wait())).toEqual([]);
+    });
+
+    it("finds a wait that drops the image, health or answer check, or passes when the polls run out", async () => {
+      const broken: [string, string, string][] = [
+        ['[ "$image" = "$IMAGE" ] && ', "", "passes a healthy revision on another image"],
+        [' && [ "$health" = Healthy ]', "", "passes an unhealthy target"],
+        ['[ "$answer" = "$want" ] && ', "", "passes a 503"],
+        [
+          'healthily within the wait"\nexit 1',
+          'healthily within the wait"\nexit 0',
+          "passes an unhealthy target",
+        ],
+      ];
+      for (const [from, to, problem] of broken) {
+        expect(wait()).toContain(from);
+        expect(await waitProblems(wait().replace(from, to)), problem).toContain(problem);
+      }
+    });
+  });
 });
 
 describe("uptime.yml and backup.yml are scheduled safely", () => {

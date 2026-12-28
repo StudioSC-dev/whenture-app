@@ -140,17 +140,18 @@ jobs:
           address=$(az containerapp show --name whenture-api --resource-group "$AZURE_RESOURCE_GROUP" \
             --query properties.configuration.ingress.fqdn --output tsv)
           echo "::add-mask::$address"
+          want=$(printf '{"ok":true}\n200')
           for _ in $(seq 1 30); do
-            # A request wakes a replica, so the revision's probes run.
-            answered=false
-            curl -fsS --max-time 90 -o /dev/null "https://$address/healthz" && answered=true
+            # A request wakes a replica, so the revision's probes run. It must answer 200 with exactly
+            # {"ok":true}; no redirect is followed.
+            answer=$(curl -sS --max-time 90 -w '\n%{http_code}' "https://$address/healthz") || answer=""
             revision=$(az containerapp show --name whenture-api --resource-group "$AZURE_RESOURCE_GROUP" \
               --query properties.latestReadyRevisionName --output tsv) || revision=""
             image=$(az containerapp revision show --name whenture-api --resource-group "$AZURE_RESOURCE_GROUP" \
               --revision "$revision" --query "properties.template.containers[0].image" --output tsv) || image=""
             health=$(az containerapp revision show --name whenture-api --resource-group "$AZURE_RESOURCE_GROUP" \
               --revision "$revision" --query properties.healthState --output tsv) || health=""
-            if [ "$answered" = true ] && [ "$image" = "$IMAGE" ] && [ "$health" = Healthy ]; then
+            if [ "$answer" = "$want" ] && [ "$image" = "$IMAGE" ] && [ "$health" = Healthy ]; then
               echo "revision $revision runs $IMAGE and is healthy"
               exit 0
             fi
