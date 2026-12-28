@@ -105,8 +105,11 @@ test.describe("trip list shows every state", () => {
       return route.fulfill({ status: 500, body: "{}" });
     });
     await page.goto("/");
-    await expect(page.getByText("Your trips could not be loaded.")).toBeVisible();
-    expect(failed).toBe(1);
+    // A failed load is tried twice more, after 1 and 3 seconds, before the error shows.
+    await expect(page.getByText("Your trips could not be loaded.")).toBeVisible({
+      timeout: 10_000,
+    });
+    expect(failed).toBe(3);
     await page.unrouteAll();
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByRole("heading", { name: "Autumn test trip" })).toBeVisible();

@@ -860,19 +860,26 @@ test.describe("a correction sends only what changed", () => {
     const failed = page.getByRole("alert").filter({ hasText: "Bookings could not be loaded." });
     const retry = page.getByRole("button", { name: "Try again" });
 
-    await page.route(bookingsPath(id), (route) => route.abort());
+    let aborted = 0;
+    await page.route(bookingsPath(id), (route) => {
+      aborted++;
+      return route.abort();
+    });
     await openEdit();
-    await expect(failed).toBeVisible();
+    // A failed load is tried twice more, after 1 and 3 seconds, before the error shows.
+    await expect(failed).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText("Loading your booking")).toHaveCount(0);
     await page.getByRole("link", { name: "Go to all bookings" }).click();
     await expect(title(page)).toHaveText("All bookings");
 
     await openEdit();
-    const again = page.waitForEvent("requestfailed", (request) =>
-      bookingsPath(id)(new URL(request.url())),
-    );
+    // The screen reads again when it opens, with its own two automatic tries.
+    await expect(retry).toBeVisible({ timeout: 10_000 });
+    const before = aborted;
     await retry.click();
-    await again;
+    // Try again sends a read, and its two automatic tries end before the error shows again;
+    // until then one of them could load the booking.
+    await expect.poll(() => aborted - before, { timeout: 10_000 }).toBe(3);
     await expect(failed).toBeVisible();
     await page.unrouteAll({ behavior: "wait" });
     await retry.click();

@@ -214,11 +214,13 @@ test.describe("one tap is applied once", () => {
       return route.abort();
     });
     await saveButton(page).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // The read after the save is a load: it is tried twice more, after 1 and 3 seconds.
+    await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 10_000 });
     await expect(page.getByRole("alert")).toContainText(
       "Saved. The latest plan could not be loaded.",
+      { timeout: 10_000 },
     );
-    expect(failed).toBe(1);
+    expect(failed).toBe(3);
     await expect(stopCards(page)).toHaveCount(0);
     expect((await device.read(id)).stops).toHaveLength(1);
 
@@ -226,13 +228,13 @@ test.describe("one tap is applied once", () => {
     page.on("request", (request) => methods.push(request.method()));
     const refresh = page.getByRole("button", { name: "Refresh" });
     await refresh.click();
-    await expect.poll(() => failed).toBe(2);
+    await expect.poll(() => failed, { timeout: 10_000 }).toBe(6);
     await expect(page.getByRole("alert")).toContainText("Saved.");
     await page.unrouteAll();
     await refresh.click();
     await expect(stopCard(page, "Lunch")).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
-    expect(methods).toEqual(["GET", "GET"]);
+    expect(methods).toEqual(["GET", "GET", "GET", "GET"]);
     expect((await device.read(id)).stops).toHaveLength(1);
   });
 
@@ -245,23 +247,25 @@ test.describe("one tap is applied once", () => {
     await page.getByLabel("City", { exact: true }).fill("Tokyo");
     await page.getByLabel("First day").fill("2027-10-04");
     await page.getByLabel("Last day").fill("2027-10-08");
-    // Only the first read fails: a second one, if the app started it, would load the plan.
+    // The first read and its two automatic tries fail: a fourth read, if the app started one,
+    // would load the plan.
     let reads = 0;
     await page.route(/\/v1\/trips\/[^/]+$/, (route) =>
-      ++reads === 1 ? route.abort() : route.continue(),
+      ++reads <= 3 ? route.abort() : route.continue(),
     );
     const writes = trackWrites(page);
     await page.getByRole("button", { name: "Create trip" }).click();
     await expect(page.getByRole("alert")).toContainText(
       "Saved. The latest plan could not be loaded.",
+      { timeout: 10_000 },
     );
     const [trip] = await device.trips();
     expect(new URL(page.url()).pathname).toBe(`/trips/${trip?.id}`);
     await page.waitForTimeout(500);
-    expect(reads).toBe(1);
+    expect(reads).toBe(3);
     await page.getByRole("button", { name: "Refresh" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Autumn test trip" })).toBeVisible();
-    expect(reads).toBe(2);
+    expect(reads).toBe(4);
     expect(writes).toHaveLength(1);
     await addStop(page, { title: "Lunch" });
     await expect(stopCards(page)).toHaveCount(1);
