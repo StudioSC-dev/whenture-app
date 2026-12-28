@@ -193,6 +193,8 @@ describe("no codes in logs", () => {
 
   it("logs no frames when the message is not in the stack", async () => {
     const error = await postgresError();
+    // V8 writes a stack's first line, the message, when the stack is first read: read it first.
+    expect(error.stack).toContain(IN_MESSAGE);
     error.message = "changed-secret";
     const text = await logOfThrown(error);
     expect(errorLine(text).err).toEqual([{ type: "PostgresError", code: "P0001", frames: [] }]);

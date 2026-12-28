@@ -3,7 +3,7 @@ import { scrapeJob } from "@whenture/db/schema";
 import type { BlobStore, Notifier } from "@whenture/ports";
 import { sql as dsql, eq } from "drizzle-orm";
 import type { Page } from "playwright";
-import type { Sql, TransactionSql } from "postgres";
+import type { ISql, Sql } from "postgres";
 import type { PageProvider } from "../browser/browser.ts";
 import { parseErrorAlert, sourcePausedAlert } from "../health/alerts.ts";
 import { abandonRun, recordRun } from "../health/runs.ts";
@@ -104,7 +104,7 @@ type ClaimRow = {
 };
 
 export async function claimJob(
-  sql: Sql,
+  sql: ISql,
   scraperId: string,
   heldSources: readonly SourceId[] = [],
 ): Promise<ClaimedJob | null> {
@@ -130,7 +130,7 @@ export const PAGE_LOAD_LOOKBACK_HOURS = 48;
  * outcome, finished or not), as Dates from epoch milliseconds.
  */
 export async function recentPageLoads(
-  sql: Sql | TransactionSql,
+  sql: ISql,
   source: SourceId,
 ): Promise<{ now: Date; starts: Date[] }> {
   const rows = await sql<{ nowMs: number; atMs: number | null }[]>`
@@ -363,7 +363,7 @@ export class Runner {
    * their scheduled_for). A cheap filter before the claim; the binding check is `#reserve`, just
    * before the page load. Database time, like pauses, so it holds across restarts.
    */
-  async #heldSources(sql: Sql): Promise<SourceId[]> {
+  async #heldSources(sql: ISql): Promise<SourceId[]> {
     const held: SourceId[] = [];
     for (const source of this.#d.sources) {
       if (source.paced !== true) continue;

@@ -1,7 +1,7 @@
-import type { Socket } from "node:net";
+import net from "node:net";
 import type { ItineraryResponse } from "@whenture/contracts";
 import { createDb, type Db } from "@whenture/db";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { applyTripChanges } from "../../src/features/trips/service/index.ts";
 import {
   expectInternal,
@@ -10,7 +10,6 @@ import {
   onePool,
   recordUncaught,
   relay,
-  trackSockets,
   within,
 } from "./connection-faults.ts";
 import {
@@ -18,7 +17,6 @@ import {
   type Harness,
   harness,
   newId,
-  type Reply,
   stopAdd,
   type TestUser,
   tokyoKyoto,
@@ -53,60 +51,74 @@ function plusDays(date: string, days: number): string {
  * A relay that, once armed, breaks the driver's connection between the server describing the
  * itinerary statement (ParameterDescription) and the driver sending its values (Bind).
  *
- * postgres.js queues the Bind with setImmediate while it reads the description, and Node reports
- * a socket's "close" after the running round of immediates. So the description has to be read
- * inside such a round: the Bind then waits for the next one and the close comes first. The test
- * arranges that with the public API of the driver's own socket: pause it before the server can
- * answer, resume it in an immediate once the description has arrived, and reset it as soon as the
- * driver has read that. Every step waits for the one before it; nothing depends on timing.
+ * postgres.js reads through the `onread` callback of its socket, makes the Bind inside that call
+ * and writes it in the next tick. So the reset has to come in between: `net.connect` is wrapped to
+ * see the driver's reads, and the socket fails as soon as the driver has read the description.
+ * The Bind then goes to a socket that is already lost. Nothing depends on timing.
  */
 async function relayBreakingBeforeBind(target: URL) {
-  let state: "idle" | "armed" | "answering" | "described" = "idle";
+  let state: "idle" | "armed" | "answering" | "broken" = "idle";
   let sent = Buffer.alloc(0);
-  let received = Buffer.alloc(0);
-
-  const breakOnceArrived = (socket: Socket, client: Socket) => {
-    if (socket.destroyed) return;
-    if (socket.bytesRead < client.bytesWritten) {
-      setImmediate(breakOnceArrived, socket, client);
-      return;
-    }
-    // Added after the driver's own listener, so it runs when the driver has read the same bytes.
-    socket.on("data", () => {
-      if (socket.readableLength > 0) return;
-      socket.destroy(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }));
-    });
-    socket.resume();
-  };
+  let read = Buffer.alloc(0);
+  let late = Buffer.alloc(0);
 
   const network = await relay(target, {
-    sent(bytes, client) {
-      if (state === "idle") return;
+    sent(bytes) {
+      if (state === "idle") return undefined;
       sent = Buffer.concat([sent, bytes]);
-      if (state !== "armed" || !sent.includes("app.trip_city")) return;
-      state = "answering";
-      sockets.of(client).pause();
-    },
-    received(bytes, client) {
-      if (state !== "answering") return;
-      received = Buffer.concat([received, bytes]);
-      if (!messageTypes(received).includes("T")) return;
-      state = "described";
-      setImmediate(breakOnceArrived, sockets.of(client), client);
+      if (state === "armed" && sent.includes("app.trip_city")) state = "answering";
+      return undefined;
     },
   });
-  // Nothing connects before `url` is out.
-  const sockets = trackSockets();
+  const port = Number(new URL(network.url).port);
+  const driverRead = (socket: net.Socket, bytes: Uint8Array) => {
+    if (state !== "answering") return;
+    read = Buffer.concat([read, bytes]);
+    if (!messageTypes(read).includes("T")) return;
+    state = "broken";
+    const write = socket.write.bind(socket) as (bytes: Uint8Array) => boolean;
+    socket.write = (bytes: Uint8Array | string) => {
+      late = Buffer.concat([late, Buffer.from(bytes)]);
+      return write(Buffer.from(bytes));
+    };
+    socket.destroy(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }));
+  };
+  const connect = net.connect;
+  const connects = vi.spyOn(net, "connect").mockImplementation(((
+    options: net.TcpNetConnectOpts,
+  ) => {
+    const { onread } = options;
+    if (onread === undefined || options.port !== port) return connect(options);
+    const socket: net.Socket = connect({
+      ...options,
+      onread: {
+        ...onread,
+        callback(length, buffer) {
+          const more = onread.callback(length, buffer);
+          driverRead(socket, Uint8Array.from(buffer.subarray(0, length)));
+          return more;
+        },
+      },
+    });
+    return socket;
+  }) as typeof net.connect);
   return {
     url: network.url,
     arm() {
       state = "armed";
       sent = Buffer.alloc(0);
     },
-    /** Message types: the driver's since `arm`, the server's since the itinerary statement. */
-    messages: () => ({ driver: messageTypes(sent), server: messageTypes(received) }),
+    /**
+     * Message types: what reached the relay since `arm`, what the driver read of the itinerary
+     * statement's answer, and what it wrote after the reset.
+     */
+    messages: () => ({
+      sent: messageTypes(sent),
+      read: messageTypes(read),
+      late: messageTypes(late),
+    }),
     async close() {
-      sockets.restore();
+      connects.mockRestore();
       await network.close();
     },
   };
@@ -205,22 +217,12 @@ describe("itinerary read", () => {
       expectInternal(await within(pending, 5_000));
       await lock.release();
 
-      // postgres.js (3.4.9 and 3.4.10) keeps the server's "terminating connection" error after
-      // the socket closes and fails the first statement on the reopened connection with it, on
-      // any route. So the first request after may be a 500; none hangs, and the rest succeed.
-      const replies: (Reply | "hung")[] = [];
+      // The first request after it succeeds too, and so do the ones behind that.
       for (let i = 0; i < 4; i++) {
-        replies.push(await within(one.app.call(one.user, "GET", `/v1/trips/${one.tripId}`), 5_000));
-      }
-      const [first, ...rest] = replies;
-      if (first !== "hung" && first?.status !== 200) expectInternal(first ?? "hung");
-      else expect(first).not.toBe("hung");
-      for (const reply of rest) {
-        expect(reply).not.toBe("hung");
-        if (reply !== "hung") {
-          expect(reply.status).toBe(200);
-          expect((reply.body.stops as { id: string }[]).map((s) => s.id)).toEqual([one.first]);
-        }
+        const next = await within(one.app.call(one.user, "GET", `/v1/trips/${one.tripId}`), 5_000);
+        if (next === "hung") throw new Error(`request ${i + 1} after the loss hung`);
+        expect(next.status).toBe(200);
+        expect((next.body.stops as { id: string }[]).map((s) => s.id)).toEqual([one.first]);
       }
       expect(await one.backend()).not.toBe(pid);
       // Time for a stray write on the closed socket to surface.
@@ -273,10 +275,12 @@ describe("itinerary read", () => {
         expectInternal(
           await within(one.app.call(one.user, "GET", `/v1/trips/${one.tripId}`), 5_000),
         );
-        // The fault hit its point: the statement was described, and no Bind (B) was ever sent.
-        const { driver, server } = network.messages();
-        expect(server).toEqual(["1", "t", "T"]);
-        expect(driver.slice(-3)).toEqual(["P", "D", "H"]);
+        // The fault hit its point: the driver read the statement's description, no Bind (B) ever
+        // left it, and the Bind it had ready went to the socket that was already lost.
+        const { sent, read, late } = network.messages();
+        expect(read).toEqual(["1", "t", "T"]);
+        expect(sent.slice(-3)).toEqual(["P", "D", "H"]);
+        expect(late).toEqual(["B", "E", "S"]);
 
         const next = await within(one.app.itinerary(one.user, one.tripId), 5_000);
         expect(next).not.toBe("hung");

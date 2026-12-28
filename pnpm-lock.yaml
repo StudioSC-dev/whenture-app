@@ -4,11 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-patchedDependencies:
-  postgres@3.4.9:
-    hash: 3ace099893fa7f8926f5658d95a3b76eb324c55af9a02d08c99eee74075208fa
-    path: patches/postgres@3.4.9.patch
-
 importers:
 
   .:
@@ -36,7 +31,7 @@ importers:
         version: 1.6.3(hono@4.13.19)(zod@4.6.7)
       drizzle-orm:
         specifier: ^0.45.4
-        version: 0.45.4(@opentelemetry/api@1.9.1)(better-sqlite3@13.0.3)(postgres@3.4.9(patch_hash=3ace099893fa7f8926f5658d95a3b76eb324c55af9a02d08c99eee74075208fa))
+        version: 0.45.4(@opentelemetry/api@1.9.1)(better-sqlite3@13.0.3)(postgres@4.3.0)
       hono:
         specifier: ^4.13.19
         version: 4.13.19
@@ -47,8 +42,8 @@ importers:
         specifier: ^10.4.0
         version: 10.4.0
       postgres:
-        specifier: ^3.4.9
-        version: 3.4.9(patch_hash=3ace099893fa7f8926f5658d95a3b76eb324c55af9a02d08c99eee74075208fa)
+        specifier: ^4.3.0
+        version: 4.3.0
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -88,13 +83,13 @@ importers:
     dependencies:
       drizzle-orm:
         specifier: ^0.45.4
-        version: 0.45.4(@opentelemetry/api@1.9.1)(better-sqlite3@13.0.3)(postgres@3.4.9(patch_hash=3ace099893fa7f8926f5658d95a3b76eb324c55af9a02d08c99eee74075208fa))
+        version: 0.45.4(@opentelemetry/api@1.9.1)(better-sqlite3@13.0.3)(postgres@4.3.0)
       playwright:
         specifier: 1.65.1
         version: 1.65.1
       postgres:
-        specifier: ^3.4.9
-        version: 3.4.9(patch_hash=3ace099893fa7f8926f5658d95a3b76eb324c55af9a02d08c99eee74075208fa)
+        specifier: ^4.3.0
+        version: 4.3.0
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -282,8 +277,8 @@ importers:
         specifier: workspace:*
         version: link:../ports
       postgres:
-        specifier: ^3.4.9
-        version: 3.4.9(patch_hash=3ace099893fa7f8926f5658d95a3b76eb324c55af9a02d08c99eee74075208fa)
+        specifier: ^4.3.0
+        version: 4.3.0
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -379,10 +374,10 @@ importers:
         version: link:../config
       drizzle-orm:
         specifier: ^0.45.4
-        version: 0.45.4(@opentelemetry/api@1.9.1)(better-sqlite3@13.0.3)(postgres@3.4.9(patch_hash=3ace099893fa7f8926f5658d95a3b76eb324c55af9a02d08c99eee74075208fa))
+        version: 0.45.4(@opentelemetry/api@1.9.1)(better-sqlite3@13.0.3)(postgres@4.3.0)
       postgres:
-        specifier: ^3.4.9
-        version: 3.4.9(patch_hash=3ace099893fa7f8926f5658d95a3b76eb324c55af9a02d08c99eee74075208fa)
+        specifier: ^4.3.0
+        version: 4.3.0
     devDependencies:
       '@powersync/common':
         specifier: 2.5.0
@@ -4391,9 +4386,9 @@ packages:
     resolution: {integrity: sha512-RVHEU9/Pp1Fnjr/MpAJsZoADukCKhfIi15OunEYiGktIkYLkPVvC1sioWolGDS7XByMTx9m/IGbro0Js13zhnQ==}
     engines: {node: ^10 || ^12 || >=14}
 
-  postgres@3.4.9:
-    resolution: {integrity: sha512-GD3qdB0x1z9xgFI6cdRD6xu2Sp2WCOEoe3mtnyB5Ee0XrrL5Pe+e4CCnJrRMnL1zYtRDZmQQVbvOttLnKDLnaw==}
-    engines: {node: '>=12'}
+  postgres@4.3.0:
+    resolution: {integrity: sha512-szNqTXEd4J7oYteLv420B2uDz1dVciUuS15aLjiJUdLma3vRpgxXJgX6cbYiAK8BfLmSwhhdnqe8xgC5Dsuy2w==}
+    engines: {node: '>=18'}
 
   powershell-utils@0.2.1:
     resolution: {integrity: sha512-C+y9x90UElAddDZmV4qOx9W53B61PO7cIqWz2dQsWlwswuq4mr8NEwytdGKboYbQlGZ3awrkTeNvcZiZNHnQ8A==}
@@ -7971,11 +7966,11 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.23.15
 
-  drizzle-orm@0.45.4(@opentelemetry/api@1.9.1)(better-sqlite3@13.0.3)(postgres@3.4.9(patch_hash=3ace099893fa7f8926f5658d95a3b76eb324c55af9a02d08c99eee74075208fa)):
+  drizzle-orm@0.45.4(@opentelemetry/api@1.9.1)(better-sqlite3@13.0.3)(postgres@4.3.0):
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
       better-sqlite3: 13.0.3
-      postgres: 3.4.9(patch_hash=3ace099893fa7f8926f5658d95a3b76eb324c55af9a02d08c99eee74075208fa)
+      postgres: 4.3.0
 
   dts-resolver@3.0.0: {}
 
@@ -9073,7 +9068,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.2
 
-  postgres@3.4.9(patch_hash=3ace099893fa7f8926f5658d95a3b76eb324c55af9a02d08c99eee74075208fa): {}
+  postgres@4.3.0: {}
 
   powershell-utils@0.2.1: {}
 
