@@ -583,7 +583,8 @@ describe("deploy.yml is safe to have in a public repo", () => {
     beforeAll(() => {
       dir = mkdtempSync(join(tmpdir(), "whenture-fake-wait-"));
       const fakes: Record<string, string[]> = {
-        // Each poll reads the next line of the image, health, body and code files (the last repeats).
+        // Each poll reads the next line of the image, health, weight, body and code files (the last
+        // repeats). The waking request starts a poll; only a counted request reads the answer.
         az: [
           "#!/usr/bin/env bash",
           'case "$*" in',
@@ -591,12 +592,17 @@ describe("deploy.yml is safe to have in a public repo", () => {
           "  *latestReadyRevisionName*) echo whenture-api--rev2 ;;",
           '  *"containers[0].image"*) sed -n "$(cat "$WAIT_POLL")p" "$WAIT_IMAGE" ;;',
           '  *healthState*) sed -n "$(cat "$WAIT_POLL")p" "$WAIT_HEALTH" ;;',
+          '  *trafficWeight*) sed -n "$(cat "$WAIT_POLL")p" "$WAIT_WEIGHT" ;;',
           "  *) exit 1 ;;",
           "esac",
         ],
         curl: [
           "#!/usr/bin/env bash",
-          'n=$(( $(cat "$WAIT_POLL") + 1 )); echo "$n" > "$WAIT_POLL"',
+          'case " $* " in *" -o /dev/null "*)',
+          '  echo wake >> "$WAIT_CURLS"',
+          '  echo $(( $(cat "$WAIT_POLL") + 1 )) > "$WAIT_POLL"; exit 0 ;;',
+          "esac",
+          'echo answer >> "$WAIT_CURLS"; n=$(cat "$WAIT_POLL")',
           `body=$(sed -n "\${n}p" "$WAIT_BODY"); code=$(sed -n "\${n}p" "$WAIT_CODE")`,
           '[ "$code" = none ] && exit 7',
           'printf "%s\\n%s" "$body" "$code"',
@@ -610,10 +616,11 @@ describe("deploy.yml is safe to have in a public repo", () => {
     });
     afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-    type Poll = { image?: string; health?: string; body?: string; code?: string };
+    type Poll = { image?: string; health?: string; weight?: string; body?: string; code?: string };
     const OK: Required<Poll> = {
       image: IMAGE,
       health: "Healthy",
+      weight: "100",
       body: '{"ok":true}',
       code: "200",
     };
@@ -625,7 +632,7 @@ describe("deploy.yml is safe to have in a public repo", () => {
         ...OK,
         ...polls[Math.min(i, polls.length - 1)],
       }));
-      for (const key of ["image", "health", "body", "code"] as const)
+      for (const key of ["image", "health", "weight", "body", "code"] as const)
         writeFileSync(join(run, key), all.map((p) => `${p[key]}\n`).join(""));
       writeFileSync(join(run, "poll"), "0\n");
       const result = await bash(script, {
@@ -633,12 +640,22 @@ describe("deploy.yml is safe to have in a public repo", () => {
         WAIT_POLL: join(run, "poll"),
         WAIT_IMAGE: join(run, "image"),
         WAIT_HEALTH: join(run, "health"),
+        WAIT_WEIGHT: join(run, "weight"),
+        WAIT_CURLS: join(run, "curls"),
         WAIT_BODY: join(run, "body"),
         WAIT_CODE: join(run, "code"),
         IMAGE,
         AZURE_RESOURCE_GROUP: "group",
       });
-      return { ...result, polls: Number(readFileSync(join(run, "poll"), "utf8")) };
+      let curls = "";
+      try {
+        curls = readFileSync(join(run, "curls"), "utf8");
+      } catch {}
+      return {
+        ...result,
+        polls: Number(readFileSync(join(run, "poll"), "utf8")),
+        answers: curls.split("\n").filter((c) => c === "answer").length,
+      };
     }
 
     /** What is wrong with a wait script, found by running it. */
@@ -655,6 +672,8 @@ describe("deploy.yml is safe to have in a public repo", () => {
         ['{"ok":false}', { body: '{"ok":false}' }],
         ["an extra field", { body: '{"ok":true,"x":1}' }],
         ["no answer", { code: "none" }],
+        ["a healthy target with traffic still on the old revision", { weight: "0" }],
+        ["a target with no traffic weight", { weight: "" }],
       ];
       for (const [name, poll] of failing) {
         const result = await runWait(script, [poll]);
@@ -662,20 +681,29 @@ describe("deploy.yml is safe to have in a public repo", () => {
         else if (result.polls !== 30)
           problems.push(`gives up on ${name} after ${result.polls} polls`);
       }
+      // Before all traffic is on the new revision, no answer is counted at all.
+      const oldTraffic = await runWait(script, [{ weight: "0" }]);
+      if (oldTraffic.answers !== 0)
+        problems.push("counts an answer before all traffic is on the new revision");
       return problems;
     }
 
     const wait = () => steps.find((s) => /healthState/.test(s.run ?? ""))?.run ?? "";
 
-    it('passes only for the new image, Healthy, with 200 {"ok":true}, and fails after 30 polls otherwise', async () => {
+    it('passes only for the new image, Healthy, with all traffic and 200 {"ok":true}, and fails after 30 polls otherwise', async () => {
       expect(await waitProblems(wait())).toEqual([]);
     });
 
-    it("finds a wait that drops the image, health or answer check, or passes when the polls run out", async () => {
+    it("finds a wait that drops the traffic, image, health or answer check, or passes when the polls run out", async () => {
       const broken: [string, string, string][] = [
+        [
+          '[ "$weight" = 100 ] && ',
+          "",
+          "passes a healthy target with traffic still on the old revision",
+        ],
         ['[ "$image" = "$IMAGE" ] && ', "", "passes a healthy revision on another image"],
         [' && [ "$health" = Healthy ]', "", "passes an unhealthy target"],
-        ['[ "$answer" = "$want" ] && ', "", "passes a 503"],
+        ['if [ "$answer" = "$want" ]; then', "if true; then", "passes a 503"],
         [
           'healthily within the wait"\nexit 1',
           'healthily within the wait"\nexit 0',

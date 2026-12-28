@@ -146,18 +146,25 @@ jobs:
           echo "::add-mask::$address"
           want=$(printf '{"ok":true}\n200')
           for _ in $(seq 1 30); do
-            # A request wakes a replica, so the revision's probes run. It must answer 200 with exactly
-            # {"ok":true}; no redirect is followed.
-            answer=$(curl -sS --max-time 90 -w '\n%{http_code}' "https://$address/healthz") || answer=""
+            # A request wakes a replica, so the revision's probes run. Its answer is not counted: it may
+            # come from the old revision.
+            curl -sS --max-time 90 -o /dev/null "https://$address/healthz" || true
             revision=$(az containerapp show --name whenture-api --resource-group "$AZURE_RESOURCE_GROUP" \
               --query properties.latestReadyRevisionName --output tsv) || revision=""
             image=$(az containerapp revision show --name whenture-api --resource-group "$AZURE_RESOURCE_GROUP" \
               --revision "$revision" --query "properties.template.containers[0].image" --output tsv) || image=""
             health=$(az containerapp revision show --name whenture-api --resource-group "$AZURE_RESOURCE_GROUP" \
               --revision "$revision" --query properties.healthState --output tsv) || health=""
-            if [ "$answer" = "$want" ] && [ "$image" = "$IMAGE" ] && [ "$health" = Healthy ]; then
-              echo "revision $revision runs $IMAGE and is healthy"
-              exit 0
+            weight=$(az containerapp revision show --name whenture-api --resource-group "$AZURE_RESOURCE_GROUP" \
+              --revision "$revision" --query properties.trafficWeight --output tsv) || weight=""
+            if [ "$weight" = 100 ] && [ "$image" = "$IMAGE" ] && [ "$health" = Healthy ]; then
+              # All traffic is on the new revision now, so this answer is its own. It must be 200 with
+              # exactly {"ok":true}; no redirect is followed.
+              answer=$(curl -sS --max-time 90 -w '\n%{http_code}' "https://$address/healthz") || answer=""
+              if [ "$answer" = "$want" ]; then
+                echo "revision $revision serves all traffic, runs $IMAGE and is healthy"
+                exit 0
+              fi
             fi
             sleep 10
           done
