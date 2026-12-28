@@ -18,7 +18,7 @@ How the hosted app is set up, deployed, checked, rolled back, rotated and turned
 - **No secret on a command line.** Other users of a machine can read a running command's arguments. `psql` gets its connection from `PG*` settings made from a URL in the environment (`as_db`, below), never a URL argument. Azure secrets go in through Azure CLI's `@file` argument form, from files only you can read, deleted when the block ends; `@-` reads the value from standard input. `printf` is a shell builtin, so writing a secret with it starts no process.
 - **Each block stops at the first failed check.** A block in parentheses runs as a subshell with `set -euo pipefail`. It is always a command of its own, never the left side of `&&` or `||`, because bash ignores `set -e` there. A check that fails prints `STOP` and ends the block; any other command that fails ends it with its own error. Nothing after it in that block runs. Do not go on to the next step after either.
 - **Recorded values.** Values a later step needs (commit SHAs, run ids, revision names, the backup key, the Azure ids, the time the schedules went on) are appended to `$STATE`, a file outside every checkout that only you can read. A block that records is followed by a line that reads `$STATE` back only when the block succeeded, so the shell has them too. The file holds no secret.
-- **Runs are found by id, and only when they are provably this start's.** `dispatch` starts a workflow on `main` and takes the run that start made only if it is the one run of that workflow started by hand on `main` since just before the start, newer than every run before it, started by the signed-in GitHub account, with the title the workflow gives that kind of run (`deploy, full` or `deploy, image only` for a deploy). If there is no such run, or more than one, it stops and cancels nothing. GitHub does not show a run's inputs; the deploy's title stands in for its one input, and `uptime`'s `base_url` cannot be checked. A run that is provably this start's but on another commit than `main` had when it started is cancelled. `finish` waits for a run and prints its conclusion.
+- **Runs are found by id, and only when they are provably this start's.** `dispatch` starts a workflow on `main` and takes the run that start made only if it is the one run of that workflow started by hand on `main` since just before the start, newer than every run before it, started by the signed-in GitHub account, with the title the workflow gives that kind of run (`deploy, full` or `deploy, image only` for a deploy). If there is no such run, or more than one, it stops and cancels nothing. GitHub does not show a run's inputs; the deploy's title stands in for its one input, and `uptime`'s `base_url` cannot be checked. Every start names the commit it is for: a pinned one (`FIRST_SHA`, a release's SHA) or the one the caller just read. If the branch is on another commit, nothing is started. A run that is provably this start's but on another commit (the branch moved in the moment before the start) is cancelled, which happens within seconds, long before the image is built. `finish` waits for a run and prints its conclusion.
 - **Tools.** The Azure CLI with the `containerapp` and `log-analytics` extensions, the GitHub CLI, `psql` 16 or newer, `python3`, `curl`, `jq`, `openssl`, Docker, and a checkout of this repository.
 - **TLS.** Every database URL ends in `sslmode=verify-full` and has no `channel_binding` (the driver would pass it to the server as a setting). `psql` and `pg_dump` also need `PGSSLROOTCERT=system` to find the root certificates.
 
@@ -56,19 +56,25 @@ new_runs() {
     --created ">=$3" --limit 50 --json databaseId \
     --jq "[.[] | select(.databaseId > $4) | .databaseId] | sort | .[]"
 }
-# Starts a workflow on main (or on $BRANCH) and prints the id of the run that start made. Usage:
-# dispatch WORKFLOW TITLE [-f input=value ...]. The run must be the only new one, started by the
-# signed-in account, with that title; otherwise it stops and cancels nothing. A run that passes
-# those checks but is not on the commit the branch had when it started is cancelled.
+# Starts a workflow on main (or on $BRANCH) at an expected commit and prints the id of the run that
+# start made. Usage: dispatch WORKFLOW TITLE SHA [-f input=value ...]. If the branch is not on SHA,
+# nothing is started. The run must be the only new one, started by the signed-in account, with that
+# title; otherwise it stops and cancels nothing. A run that passes those checks but is not on SHA is
+# cancelled.
 dispatch() {
-  local workflow=$1 title=$2 branch=${BRANCH:-main} me sha newest since runs run info want
-  shift 2
+  local workflow=$1 title=$2 expected=$3 branch=${BRANCH:-main} me sha newest since runs run info want
+  shift 3
+  [[ "$expected" =~ ^[0-9a-f]{40}$ ]] || { echo "STOP: dispatch needs the commit SHA to run on" >&2; return 1; }
   me=$(gh api user --jq .login) || return 1
-  sha=$(branch_sha "$branch") || return 1
   newest=$(gh run list --repo "$REPO" --workflow "$workflow" --limit 1 --json databaseId \
     --jq '.[0].databaseId // 0') || return 1
   # Two minutes back, in case this machine's clock is ahead; the id check keeps older runs out.
   since=$(date -u -d '-2 minutes' +%Y-%m-%dT%H:%M:%SZ)
+  sha=$(branch_sha "$branch") || return 1
+  if [ "$sha" != "$expected" ]; then
+    echo "STOP: $branch is not on the expected commit; nothing was started" >&2
+    return 1
+  fi
   gh workflow run "$workflow" --repo "$REPO" --ref "$branch" "$@" >&2 || return 1
   runs=""
   for _ in $(seq 1 60); do
@@ -92,9 +98,9 @@ dispatch() {
     echo "STOP: run $run does not show it is this start's (event, title, branch or account); it is left alone" >&2
     return 1
   fi
-  if [ "$(run_sha "$run")" != "$sha" ]; then
+  if [ "$(run_sha "$run")" != "$expected" ]; then
     gh run cancel "$run" --repo "$REPO" >&2 || true
-    echo "STOP: run $run is not on the commit $branch had when it started; it was cancelled" >&2
+    echo "STOP: run $run is not on the expected commit; it was cancelled" >&2
     return 1
   fi
   printf '%s\n' "$run"
@@ -253,9 +259,9 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    ```sh
    (
      set -euo pipefail
-     run=$(dispatch deploy.yml 'deploy, image only' -f image_only=true)
+     sha=$(branch_sha main)
+     run=$(dispatch deploy.yml 'deploy, image only' "$sha" -f image_only=true)
      test "$(finish "$run")" = success || { echo "STOP: the image run $run did not succeed"; exit 1; }
-     sha=$(run_sha "$run")
      record FIRST_SHA "$sha"
      echo "FIRST_SHA recorded from run $run"
    )
@@ -660,7 +666,7 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    (
      set -euo pipefail
      test "$(branch_sha main)" = "$FIRST_SHA" || { echo "STOP: main has moved from FIRST_SHA"; exit 1; }
-     run=$(dispatch deploy.yml 'deploy, full' -f image_only=false)
+     run=$(dispatch deploy.yml 'deploy, full' "$FIRST_SHA" -f image_only=false)
      test "$(run_sha "$run")" = "$FIRST_SHA" || { echo "STOP: run $run is not on FIRST_SHA"; exit 1; }
      test "$(finish "$run")" = success || { echo "STOP: the deploy run $run did not succeed"; exit 1; }
      serves "$IMAGE_REPO:$FIRST_SHA"
@@ -764,7 +770,7 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
        image: properties.template.containers[0].image, env: properties.template.containers[0].env}' --output json; }
      test "$(branch_sha main)" = "$FIRST_SHA" || { echo "STOP: main has moved from FIRST_SHA"; exit 1; }
      state > "$work/before.json"
-     run=$(dispatch deploy.yml 'deploy, full' -f image_only=false)
+     run=$(dispatch deploy.yml 'deploy, full' "$FIRST_SHA" -f image_only=false)
      test "$(run_sha "$run")" = "$FIRST_SHA" || { echo "STOP: run $run is not on FIRST_SHA"; exit 1; }
      test "$(finish "$run")" = success || { echo "STOP: the deploy run $run did not succeed"; exit 1; }
      serves "$IMAGE_REPO:$FIRST_SHA"
@@ -779,7 +785,8 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    ```sh
    (
      set -euo pipefail
-     run=$(BRANCH='<other-branch>' dispatch deploy.yml 'deploy, full' -f image_only=false)
+     other_sha=$(branch_sha '<other-branch>')
+     run=$(BRANCH='<other-branch>' dispatch deploy.yml 'deploy, full' "$other_sha" -f image_only=false)
      test "$(finish "$run")" = failure || { echo "STOP: the run from another branch did not fail"; exit 1; }
      ran=$(gh run view "$run" --repo "$REPO" --json jobs --jq '[.jobs[].steps[]? | select(.conclusion == "success")
        | select(.name == "Sign in to the GitHub Container Registry" or .name == "Build and push the API image"
@@ -819,7 +826,7 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
      printf 'owner-database-url=%s' 'postgresql://nobody:wrong@localhost/none' |
        az containerapp job secret set --name whenture-migrate --resource-group "$RG" --secrets @- --output none
      test "$(branch_sha main)" = "$FIRST_SHA" || { echo "STOP: main has moved from FIRST_SHA"; exit 1; }
-     run=$(dispatch deploy.yml 'deploy, full' -f image_only=false)
+     run=$(dispatch deploy.yml 'deploy, full' "$FIRST_SHA" -f image_only=false)
      if [ "$(run_sha "$run")" != "$FIRST_SHA" ]; then
        gh run cancel "$run" --repo "$REPO" >/dev/null || true
        finish "$run" >/dev/null
@@ -848,9 +855,9 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    ```sh
    (
      set -euo pipefail
-     run=$(dispatch uptime.yml uptime)
+     run=$(dispatch uptime.yml uptime "$(branch_sha main)")
      test "$(finish "$run")" = success || { echo "STOP: the uptime run $run did not pass"; exit 1; }
-     run=$(dispatch uptime.yml uptime -f base_url=https://example.invalid)
+     run=$(dispatch uptime.yml uptime "$(branch_sha main)" -f base_url=https://example.invalid)
      test "$(finish "$run")" = failure || { echo "STOP: the uptime run $run against example.invalid did not fail"; exit 1; }
      echo "uptime passes, and fails against example.invalid in run $run: check that run's failure email"
    )
@@ -890,7 +897,7 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    (
      set -euo pipefail
      work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-     run=$(dispatch backup.yml backup)
+     run=$(dispatch backup.yml backup "$(branch_sha main)")
      test "$(finish "$run")" = success || { echo "STOP: the backup run $run did not succeed"; exit 1; }
      since=$(date -u -d "$(gh run view "$run" --repo "$REPO" --json createdAt --jq .createdAt)" +%Y%m%dT%H%M%SZ)
      keys=$(cd "$work" && as_backup s3api list-objects-v2 --bucket "$BACKUP_BUCKET" --prefix backups/whenture- \
@@ -983,14 +990,15 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
 
 Every release is a manual run on `main`. Nothing deploys on merge.
 
-1. Check `main` is the commit you mean to deploy, and that CI passed on it.
-2. Start the run, wait for it, and check the app serves that commit's image. The run fails without touching the app if the migration fails:
+1. Check `main` is the commit you mean to deploy, and that CI passed on it. Its SHA is the release's SHA below.
+2. Start the run on that commit, wait for it, and check the app serves its image. Nothing starts if `main` has moved from it, and the run fails without touching the app if the migration fails:
 
    ```sh
    (
      set -euo pipefail
-     run=$(dispatch deploy.yml 'deploy, full' -f image_only=false)
-     sha=$(run_sha "$run")
+     sha='<release-sha>'
+     [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "STOP: fill in the release's commit SHA"; exit 1; }
+     run=$(dispatch deploy.yml 'deploy, full' "$sha" -f image_only=false)
      test "$(finish "$run")" = success || { echo "STOP: the deploy run $run did not succeed"; exit 1; }
      serves "$IMAGE_REPO:$sha"
      record DEPLOYED_SHA "$sha"
@@ -999,7 +1007,7 @@ Every release is a manual run on `main`. Nothing deploys on merge.
    status=$?; if [ "$status" = 0 ]; then . "$STATE"; fi
    ```
 
-The first deploy after PR 2 runs on `main` at PR 2's merge commit. Record it as the second tag of the rollback check: `record SECOND_SHA "$DEPLOYED_SHA" && . "$STATE"`.
+The first deploy after PR 2 runs on `main` with `<release-sha>` set to PR 2's merge commit. Record it as the second tag of the rollback check: `record SECOND_SHA "$DEPLOYED_SHA" && . "$STATE"`.
 
 ## Roll back
 
