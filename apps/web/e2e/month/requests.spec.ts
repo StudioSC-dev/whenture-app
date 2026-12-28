@@ -237,7 +237,8 @@ for (const scheme of SCHEMES) {
         await signIn(page, "any-bearer");
         const error = page.getByTestId("route-error");
         // A 5xx or network failure is tried three times (waits of 1 s and 3 s) before it shows.
-        await expect(error).toHaveAttribute("data-error-kind", errorCase.kind, { timeout: 10_000 });
+        const wait = errorCase.requests === 3 ? { timeout: 10_000 } : {};
+        await expect(error).toHaveAttribute("data-error-kind", errorCase.kind, wait);
         await expect(error).toHaveAttribute("role", "alert");
         await expect(error).toHaveText(`Something went wrong${errorCase.message}`);
         await expect(error.getByText(errorCase.message, { exact: true })).toBeVisible();
