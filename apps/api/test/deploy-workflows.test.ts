@@ -292,8 +292,9 @@ function deployProblems(w: Workflow): string[] {
     problems.push("the migration's execution is not waited for");
   if (!/--image "\$IMAGE"/.test(steps[updateAt]?.run ?? ""))
     problems.push("whenture-api is not set to the pushed image");
-  if (updateAt < 0 || migrateAt < 0 || updateAt < migrateAt)
+  if (updateAt < 0 || migrateAt < 0 || updateAt <= migrateAt)
     problems.push("the app is updated before the migration");
+  if (/az containerapp update\b/.test(migrate)) problems.push("the migration step updates the app");
   if (waitAt < 0 || waitAt < updateAt)
     problems.push("no wait for a healthy revision after the update");
   if (loginAt < 0 || loginAt <= pushAt || (migrateAt >= 0 && loginAt > migrateAt))
@@ -521,10 +522,15 @@ describe("deploy.yml is safe to have in a public repo", () => {
 
     const migrate = () => steps.find((s) => /job start/.test(s.run ?? ""))?.run ?? "";
 
-    async function runWith(statuses: string[], execution = "whenture-migrate-1", known = "") {
+    async function runWith(
+      statuses: string[],
+      execution = "whenture-migrate-1",
+      known = "",
+      script = migrate(),
+    ) {
       const run = mkdtempSync(join(dir, "run-"));
       writeFileSync(join(run, "status"), statuses.map((s) => `${s}\n`).join(""));
-      const result = await bash(migrate(), {
+      const result = await bash(script, {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
         AZ_LOG: join(run, "log"),
         AZ_COUNT: join(run, "count"),
@@ -555,12 +561,43 @@ describe("deploy.yml is safe to have in a public repo", () => {
       expect(result.calls.every((c) => !c.includes("containerapp update"))).toBe(true);
     });
 
-    it("fails the deploy when the execution fails, stops, degrades, never ends or never starts", async () => {
-      for (const statuses of [["Running", "Failed"], ["Stopped"], ["Degraded"]]) {
-        expect((await runWith(statuses)).code, statuses.join(",")).not.toBe(0);
+    const appUpdates = (calls: string[]) => calls.filter((c) => /^containerapp update\b/.test(c));
+
+    /** What is wrong with a migration script on a failed migration, found by running it. */
+    async function failedMigrationProblems(script: string): Promise<string[]> {
+      const problems: string[] = [];
+      const cases: [string, string[], string][] = [
+        ["Failed", ["Running", "Failed"], "whenture-migrate-1"],
+        ["Stopped", ["Stopped"], "whenture-migrate-1"],
+        ["Degraded", ["Degraded"], "whenture-migrate-1"],
+        ["never ends", Array(70).fill("Running"), "whenture-migrate-1"],
+        ["never starts", ["Succeeded"], ""],
+      ];
+      for (const [name, statuses, execution] of cases) {
+        const result = await runWith(statuses, execution, "", script);
+        if (result.code === 0) problems.push(`passes when the migration ${name}`);
+        if (appUpdates(result.calls).length !== 0)
+          problems.push(`updates the app when the migration ${name}`);
       }
-      expect((await runWith(Array(70).fill("Running"))).code).not.toBe(0);
-      expect((await runWith(["Succeeded"], "")).code).not.toBe(0);
+      return problems;
+    }
+
+    it("fails the deploy and updates no app when the execution fails, stops, degrades, never ends or never starts", async () => {
+      expect(await failedMigrationProblems(migrate())).toEqual([]);
+    });
+
+    it("finds a migration step that updates the app before it starts the job", async () => {
+      const update = steps.find((s) =>
+        /az containerapp update --name whenture-api/.test(s.run ?? ""),
+      );
+      const inside = migrate().replace(
+        "execution=$(az containerapp job start",
+        `${update?.run ?? ""}execution=$(az containerapp job start`,
+      );
+      expect(inside).not.toBe(migrate());
+      expect(await failedMigrationProblems(inside)).toContain(
+        "updates the app when the migration Failed",
+      );
     });
 
     it("fails when only another execution succeeded: every poll names the one it started", async () => {
@@ -570,6 +607,7 @@ describe("deploy.yml is safe to have in a public repo", () => {
         "whenture-migrate-0",
       );
       expect(result.code).not.toBe(0);
+      expect(appUpdates(result.calls)).toEqual([]);
       const polls = result.calls.filter((c) => c.includes("job execution show"));
       expect(polls).toHaveLength(60);
       for (const poll of polls)
@@ -1074,6 +1112,24 @@ describe("each rule fails on a broken copy", () => {
       all[update] = a;
     });
     expect(deployProblems(copy)).toContain("the app is updated before the migration");
+    const inside = broken("deploy.yml", (w) => {
+      const all = steps(w);
+      const migrate = all.find((s) => /job start/.test(s.run ?? "")) as Step;
+      const update = all.findIndex((s) =>
+        /az containerapp update --name whenture-api/.test(s.run ?? ""),
+      );
+      migrate.run = (migrate.run ?? "").replace(
+        "execution=$(az containerapp job start",
+        `${all[update]?.run ?? ""}execution=$(az containerapp job start`,
+      );
+      all.splice(update, 1);
+    });
+    expect(deployProblems(inside)).toEqual(
+      expect.arrayContaining([
+        "the app is updated before the migration",
+        "the migration step updates the app",
+      ]),
+    );
     const always = broken("deploy.yml", (w) => {
       const update = steps(w).find((s) => /az containerapp update --name/.test(s.run ?? ""));
       if (update) update.if = `\${{ always() && !inputs.image_only }}`;
