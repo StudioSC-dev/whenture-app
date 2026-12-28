@@ -1,0 +1,158 @@
+name: deploy
+
+# Runs only by hand, on main, in the environment `production` (whose branch policy allows only main).
+# Builds the API image, pushes it to the GitHub Container Registry tagged with the commit SHA, runs
+# the migration as the Container Apps job `whenture-migrate` on that image, and only when the
+# migration succeeded points the app `whenture-api` at the same image. With `image_only` it stops
+# after the push. Signs in to Azure with GitHub's OpenID Connect token: no Azure secret is stored.
+# Runbook: docs/deploy/azure.md.
+on:
+  workflow_dispatch:
+    inputs:
+      image_only:
+        description: Push the image and stop (once, before the Azure app and job exist)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+# One deploy at a time; a deploy that is running is never cancelled.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      IMAGE: ghcr.io/studiosc-dev/whenture-api:${{ github.sha }}
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+    steps:
+      - name: Refuse any ref but main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "deploy runs only on refs/heads/main, not on $REF"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Sign in to the GitHub Container Registry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+
+      - name: Build and push the API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/studiosc-dev/whenture-api:${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/StudioSC-dev/whenture-app
+          provenance: false
+
+      # Every step from here on is skipped with image_only.
+
+      - name: Sign in to Azure with the OpenID Connect token
+        if: ${{ !inputs.image_only }}
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          # The runner's token, for the audience Azure's federated credentials expect. The request
+          # token goes in a header read from stdin, never on a command line.
+          token=$(printf 'Authorization: bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" |
+            curl -fsS --max-time 30 -H @- "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=api%3A%2F%2FAzureADTokenExchange" |
+            jq -r .value)
+          if [ -z "$token" ] || [ "$token" = null ]; then
+            echo "no OpenID Connect token from the runner"
+            exit 1
+          fi
+          echo "::add-mask::$token"
+          az login --service-principal --username "$AZURE_CLIENT_ID" --tenant "$AZURE_TENANT_ID" \
+            --federated-token "$token" --output none
+          az account set --subscription "$AZURE_SUBSCRIPTION_ID"
+          az extension add --name containerapp --upgrade --yes --only-show-errors
+
+      - name: Run the migration on the new image and wait for it
+        if: ${{ !inputs.image_only }}
+        run: |
+          az containerapp job update --name whenture-migrate --resource-group "$AZURE_RESOURCE_GROUP" \
+            --image "$IMAGE" --output none
+          execution=$(az containerapp job start --name whenture-migrate \
+            --resource-group "$AZURE_RESOURCE_GROUP" --query name --output tsv)
+          if [ -z "$execution" ]; then
+            echo "the migration job did not start"
+            exit 1
+          fi
+          echo "migration execution $execution started on $IMAGE"
+          for _ in $(seq 1 60); do
+            status=$(az containerapp job execution show --name whenture-migrate \
+              --resource-group "$AZURE_RESOURCE_GROUP" --job-execution-name "$execution" \
+              --query properties.status --output tsv) || status=""
+            case "$status" in
+              Succeeded)
+                echo "migration $execution succeeded"
+                exit 0
+                ;;
+              Failed | Stopped | Degraded)
+                echo "migration $execution ended as $status; the app is not updated"
+                exit 1
+                ;;
+            esac
+            sleep 10
+          done
+          echo "migration $execution did not finish in 10 minutes; the app is not updated"
+          exit 1
+
+      - name: Point the app at the new image
+        if: ${{ !inputs.image_only }}
+        run: |
+          az containerapp update --name whenture-api --resource-group "$AZURE_RESOURCE_GROUP" \
+            --image "$IMAGE" --output none
+
+      - name: Wait until the active revision runs the new image and is healthy
+        if: ${{ !inputs.image_only }}
+        run: |
+          # The app's generated address stays out of the log.
+          address=$(az containerapp show --name whenture-api --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query properties.configuration.ingress.fqdn --output tsv)
+          echo "::add-mask::$address"
+          for _ in $(seq 1 30); do
+            # A request wakes a replica, so the revision's probes run.
+            answered=false
+            curl -fsS --max-time 90 -o /dev/null "https://$address/healthz" && answered=true
+            revision=$(az containerapp show --name whenture-api --resource-group "$AZURE_RESOURCE_GROUP" \
+              --query properties.latestReadyRevisionName --output tsv) || revision=""
+            image=$(az containerapp revision show --name whenture-api --resource-group "$AZURE_RESOURCE_GROUP" \
+              --revision "$revision" --query "properties.template.containers[0].image" --output tsv) || image=""
+            health=$(az containerapp revision show --name whenture-api --resource-group "$AZURE_RESOURCE_GROUP" \
+              --revision "$revision" --query properties.healthState --output tsv) || health=""
+            if [ "$answered" = true ] && [ "$image" = "$IMAGE" ] && [ "$health" = Healthy ]; then
+              echo "revision $revision runs $IMAGE and is healthy"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "the active revision did not run $IMAGE healthily within the wait"
+          exit 1
