@@ -224,6 +224,9 @@ export async function relay(target: URL, tap: Tap = {}) {
   const url = new URL(target);
   url.hostname = "127.0.0.1";
   url.port = String(address.port);
+  // The relay reads Postgres messages, and the server's one-byte answer to a TLS request isn't one.
+  // PGSSLMODE in the environment would make the driver send that request.
+  url.searchParams.set("sslmode", "disable");
   return {
     url: url.toString(),
     /** How many connections were opened through the relay so far. */
