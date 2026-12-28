@@ -16,6 +16,7 @@ import { FakeRouting } from "@whenture/ports/fakes";
 import type postgres from "postgres";
 import { expect, inject } from "vitest";
 import type { ApiApp, Profile } from "../../src/app.ts";
+import { type FeatureRoutes, NO_FEATURES } from "../../src/features/flags.ts";
 import { uuidv7 } from "../../src/middleware/request-id.ts";
 import type { PlaceLookups } from "../../src/types.ts";
 import { buildApp, ownerSql } from "../helpers.ts";
@@ -93,18 +94,20 @@ export interface Harness {
 
 const ISSUER = "https://issuer.trips.test";
 
+export type HarnessOptions = {
+  routing?: Routing;
+  profile?: Profile;
+  db?: Db;
+  lookups?: PlaceLookups;
+  identity?: TestIdentity;
+  files?: BlobStore | null;
+  storageLimitMs?: number;
+  /** A test's own routes, mounted behind the `comments` flag with every middleware in front. */
+  testRoutes?: FeatureRoutes["comments"];
+};
+
 /** Builds the harness; call `close` in `afterAll`. */
-export function harness(
-  options: {
-    routing?: Routing;
-    profile?: Profile;
-    db?: Db;
-    lookups?: PlaceLookups;
-    identity?: TestIdentity;
-    files?: BlobStore | null;
-    storageLimitMs?: number;
-  } = {},
-): Harness {
+export function harness(options: HarnessOptions = {}): Harness {
   const { ownerUrl, apiUrl } = inject("db");
   const owner = ownerSql(ownerUrl);
   const queries: string[] = [];
@@ -119,8 +122,14 @@ export function harness(
       ...(options.profile === undefined ? {} : { profile: options.profile }),
       ...(options.lookups === undefined ? {} : { lookups: options.lookups }),
       ...(options.files === undefined ? {} : { files: options.files }),
+      ...(options.testRoutes === undefined ? {} : { features: { ...NO_FEATURES, comments: true } }),
     },
-    options.storageLimitMs === undefined ? {} : { storageLimitMs: options.storageLimitMs },
+    {
+      ...(options.storageLimitMs === undefined ? {} : { storageLimitMs: options.storageLimitMs }),
+      ...(options.testRoutes === undefined
+        ? {}
+        : { featureRoutes: { comments: options.testRoutes } }),
+    },
   );
 
   const call: Harness["call"] = async (user, method, path, body, callOptions = {}) => {

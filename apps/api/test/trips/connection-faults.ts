@@ -3,7 +3,15 @@ import { createDb } from "@whenture/db";
 import type postgres from "postgres";
 import { expect, inject, vi } from "vitest";
 import { ownerSql } from "../helpers.ts";
-import { type Harness, harness, newId, type Reply, stopAdd, tokyoKyoto } from "./harness.ts";
+import {
+  type Harness,
+  type HarnessOptions,
+  harness,
+  newId,
+  type Reply,
+  stopAdd,
+  tokyoKyoto,
+} from "./harness.ts";
 
 /*
  * Shared setup for the scenarios that lose a database connection: a one-connection app, a TCP
@@ -45,8 +53,12 @@ export async function within<T>(promise: Promise<T>, ms: number): Promise<T | "h
  * An app on a ONE-connection pool with a trip holding one stop, plus `backend()`, the server
  * process id behind that connection, so a test can end exactly that backend mid-request.
  */
-export async function onePool(url: string) {
-  const db = createDb(url, { role: "api", max: 1 });
+export async function onePool(
+  url: string,
+  options: { onQuery?: (text: string) => void; testRoutes?: HarnessOptions["testRoutes"] } = {},
+) {
+  const { onQuery, testRoutes } = options;
+  const db = createDb(url, { role: "api", max: 1, ...(onQuery ? { onQuery } : {}) });
   let app: Harness | undefined;
   const close = async () => {
     try {
@@ -56,13 +68,14 @@ export async function onePool(url: string) {
     }
   };
   try {
-    app = harness({ db });
+    app = harness({ db, ...(testRoutes ? { testRoutes } : {}) });
     const user = await app.user();
     const tripId = await app.createTrip(user, tokyoKyoto());
     const first = newId();
     await app.apply(user, tripId, [stopAdd({ id: first, title: "Before" })]);
     return {
       app,
+      db,
       user,
       tripId,
       first,
@@ -80,32 +93,54 @@ export async function onePool(url: string) {
 }
 
 /**
- * Holds `app.leg` in ACCESS EXCLUSIVE mode, so an itinerary read waits inside its one statement
- * until `release`. `waiting(pid)` resolves once that backend waits on the lock.
+ * Holds `table` in ACCESS EXCLUSIVE mode, so a read of it waits inside its one statement until
+ * `release`. `waiting(pid)` resolves once that backend is running such a read and waits on the lock.
  */
-export async function holdLegTable(owner: postgres.Sql) {
+export async function holdTable(owner: postgres.Sql, table: "app.leg" | "app.trip") {
   // Its own connection: the harness's owner pool has one, and `waiting` polls through it.
   const locker = ownerSql(inject("db").ownerUrl);
-  await locker`BEGIN`;
-  await locker`LOCK TABLE app.leg IN ACCESS EXCLUSIVE MODE`;
   let held = true;
+  const release = async () => {
+    if (!held) return;
+    held = false;
+    // Ending the connection ends its transaction, and with it the lock.
+    await locker.end({ timeout: 5 });
+  };
+  try {
+    await locker.unsafe("BEGIN");
+    await locker.unsafe(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
+  } catch (error) {
+    await release();
+    throw error;
+  }
   return {
     async waiting(pid: number) {
-      for (let i = 0; i < 100; i++) {
-        const [row] = await owner<{ wait: string | null }[]>`
-          SELECT wait_event_type AS wait FROM pg_stat_activity WHERE pid = ${pid}`;
-        if (row?.wait === "Lock") return;
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      throw new Error(`backend ${pid} never waited on the lock`);
+      await until(`backend ${pid} waits on ${table}`, async () => {
+        const [row] = await owner<{ ok: boolean }[]>`
+          SELECT EXISTS (SELECT 1 FROM pg_stat_activity a JOIN pg_locks l USING (pid)
+                          WHERE a.pid = ${pid} AND a.state = 'active' AND NOT l.granted
+                            AND l.relation = ${table}::regclass) AS ok`;
+        return row?.ok === true;
+      });
     },
-    async release() {
-      if (!held) return;
-      held = false;
-      await locker`ROLLBACK`;
-      await locker.end({ timeout: 5 });
-    },
+    release,
   };
+}
+
+/** Resolves once `check` is true; throws after five seconds. */
+export async function until(what: string, check: () => Promise<boolean>): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`never happened: ${what}`);
+}
+
+/** What a backend is doing ("idle", "active", ...), or null when it is gone. */
+export async function backendState(owner: postgres.Sql, pid: number): Promise<string | null> {
+  const [row] = await owner<{ state: string | null }[]>`
+    SELECT state FROM pg_stat_activity WHERE pid = ${pid}`;
+  return row?.state ?? null;
 }
 
 /** The type letters of the complete Postgres messages in `bytes`, in order. */
@@ -120,16 +155,21 @@ export function messageTypes(bytes: Buffer): string[] {
   return types;
 }
 
-/** Sees the bytes a relayed connection carries, just before they are passed on. */
+/**
+ * Sees the bytes a relayed connection carries, just before they are passed on. Returning false
+ * keeps them back: the other side never gets them.
+ */
 export type Tap = {
-  sent?: (bytes: Buffer, client: Socket) => void;
-  received?: (bytes: Buffer, client: Socket) => void;
+  sent?: (bytes: Buffer, client: Socket) => false | undefined;
+  received?: (bytes: Buffer, client: Socket) => false | undefined;
 };
 
 /** A TCP relay to Postgres whose open connections a test can reset, as a network fault would. */
 export async function relay(target: URL, tap: Tap = {}) {
   const clients = new Set<Socket>();
+  let opened = 0;
   const server: Server = createServer((client) => {
+    opened += 1;
     const upstream = connect(Number(target.port), target.hostname);
     clients.add(client);
     const end = () => {
@@ -139,10 +179,14 @@ export async function relay(target: URL, tap: Tap = {}) {
     };
     client.on("error", end).on("close", end);
     upstream.on("error", end).on("close", end);
-    client.on("data", (bytes: Buffer) => tap.sent?.(bytes, client));
-    upstream.on("data", (bytes: Buffer) => tap.received?.(bytes, client));
-    client.pipe(upstream);
-    upstream.pipe(client);
+    client.on("data", (bytes: Buffer) => {
+      if (tap.sent?.(bytes, client) !== false) upstream.write(bytes);
+    });
+    upstream.on("data", (bytes: Buffer) => {
+      if (tap.received?.(bytes, client) !== false) client.write(bytes);
+    });
+    client.on("end", () => upstream.end());
+    upstream.on("end", () => client.end());
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -152,6 +196,14 @@ export async function relay(target: URL, tap: Tap = {}) {
   url.port = String(address.port);
   return {
     url: url.toString(),
+    /** How many connections were opened through the relay so far. */
+    opened: () => opened,
+    /** The relay's end of the one open connection. */
+    client(): Socket {
+      const [client, ...others] = clients;
+      if (client === undefined || others.length > 0) throw new Error("not one open connection");
+      return client;
+    },
     /** Sends a TCP reset to every connected client: its socket fails with ECONNRESET. */
     reset() {
       for (const client of clients) client.resetAndDestroy();

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { applyTripChanges } from "../../src/features/trips/service/index.ts";
 import {
   expectInternal,
-  holdLegTable,
+  holdTable,
   messageTypes,
   onePool,
   recordUncaught,
@@ -207,7 +207,7 @@ describe("itinerary read", () => {
   it("a backend the server ends mid-read gives a 500, nothing uncaught, and the same one-connection pool keeps serving reads", async () => {
     const one = await onePool(inject("db").apiUrl);
     const uncaught = recordUncaught();
-    const lock = await holdLegTable(h.owner);
+    const lock = await holdTable(h.owner, "app.leg");
     try {
       const pid = await one.backend();
       const pending = one.app.call(one.user, "GET", `/v1/trips/${one.tripId}`);
@@ -240,7 +240,7 @@ describe("itinerary read", () => {
     try {
       const one = await onePool(network.url);
       const uncaught = recordUncaught();
-      const lock = await holdLegTable(h.owner);
+      const lock = await holdTable(h.owner, "app.leg");
       try {
         const pid = await one.backend();
         const pending = one.app.call(one.user, "GET", `/v1/trips/${one.tripId}`);
