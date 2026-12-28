@@ -1,7 +1,7 @@
-import net from "node:net";
+import type { Socket } from "node:net";
 import type { ItineraryResponse } from "@whenture/contracts";
 import { createDb, type Db } from "@whenture/db";
-import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { applyTripChanges } from "../../src/features/trips/service/index.ts";
 import {
   expectInternal,
@@ -10,6 +10,7 @@ import {
   onePool,
   recordUncaught,
   relay,
+  trackSockets,
   within,
 } from "./connection-faults.ts";
 import {
@@ -51,74 +52,79 @@ function plusDays(date: string, days: number): string {
  * A relay that, once armed, breaks the driver's connection between the server describing the
  * itinerary statement (ParameterDescription) and the driver sending its values (Bind).
  *
- * postgres.js reads through the `onread` callback of its socket, makes the Bind inside that call
- * and writes it in the next tick. So the reset has to come in between: `net.connect` is wrapped to
- * see the driver's reads, and the socket fails as soon as the driver has read the description.
- * The Bind then goes to a socket that is already lost. Nothing depends on timing.
+ * The relay keeps the description back. In one immediate the test then fails the driver's socket
+ * and hands it the description, in the order asked for:
+ *
+ * - "loss first": the driver handles the loss while its Bind is still queued, so the Bind must be
+ *   dropped with the connection. A network can't produce this order with postgres.js 4, which
+ *   writes the Bind in the tick after the read, before Node can report the next error.
+ * - "read first": the order a network gives. The Bind goes to the socket that is already lost.
+ *
+ * Both reproduce the fault in docs/adr/0001 on postgres.js 3.4.9 without its patch: a "close"
+ * comes after the running round of immediates and before the next, where that version writes the
+ * Bind. Every step waits for the one before it; nothing depends on timing.
  */
-async function relayBreakingBeforeBind(target: URL) {
+async function relayBreakingBeforeBind(target: URL, order: "loss first" | "read first") {
   let state: "idle" | "armed" | "answering" | "broken" = "idle";
   let sent = Buffer.alloc(0);
-  let read = Buffer.alloc(0);
+  let described = Buffer.alloc(0);
   let late = Buffer.alloc(0);
+  const events: string[] = [];
 
-  const network = await relay(target, {
-    sent(bytes) {
-      if (state === "idle") return undefined;
-      sent = Buffer.concat([sent, bytes]);
-      if (state === "armed" && sent.includes("app.trip_city")) state = "answering";
-      return undefined;
-    },
-  });
-  const port = Number(new URL(network.url).port);
-  const driverRead = (socket: net.Socket, bytes: Uint8Array) => {
-    if (state !== "answering") return;
-    read = Buffer.concat([read, bytes]);
-    if (!messageTypes(read).includes("T")) return;
+  const breakConnection = (socket: Socket) => {
     state = "broken";
     const write = socket.write.bind(socket) as (bytes: Uint8Array) => boolean;
     socket.write = (bytes: Uint8Array | string) => {
       late = Buffer.concat([late, Buffer.from(bytes)]);
       return write(Buffer.from(bytes));
     };
-    socket.destroy(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }));
+    // Added after the driver's own listener, so it runs when the driver has handled the loss.
+    socket.once("error", () => events.push("loss handled"));
+    const lose = () =>
+      socket.destroy(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }));
+    const read = () => socket.emit("data", described);
+    for (const step of order === "loss first" ? [lose, read] : [read, lose]) step();
   };
-  const connect = net.connect;
-  const connects = vi.spyOn(net, "connect").mockImplementation(((
-    options: net.TcpNetConnectOpts,
-  ) => {
-    const { onread } = options;
-    if (onread === undefined || options.port !== port) return connect(options);
-    const socket: net.Socket = connect({
-      ...options,
-      onread: {
-        ...onread,
-        callback(length, buffer) {
-          const more = onread.callback(length, buffer);
-          driverRead(socket, Uint8Array.from(buffer.subarray(0, length)));
-          return more;
-        },
-      },
-    });
-    return socket;
-  }) as typeof net.connect);
+
+  const network = await relay(target, {
+    sent(message) {
+      if (state === "idle") return undefined;
+      sent = Buffer.concat([sent, message]);
+      if (state === "armed" && message.includes("app.trip_city")) state = "answering";
+      return undefined;
+    },
+    received(message, client) {
+      if (state !== "answering") return undefined;
+      described = Buffer.concat([described, message]);
+      if (messageTypes(message)[0] === "T") setImmediate(breakConnection, sockets.of(client));
+      return false;
+    },
+  });
+  // Only to find the driver's socket. Nothing connects before `url` is out.
+  const sockets = trackSockets();
   return {
     url: network.url,
+    opened: network.opened,
     arm() {
       state = "armed";
-      sent = Buffer.alloc(0);
     },
+    /** For the pool's `onQuery`, which postgres.js calls when it makes a statement's Bind. */
+    onQuery() {
+      if (state === "broken") events.push("Bind made");
+    },
+    /** In order, what the driver did once the connection was broken. */
+    events,
     /**
-     * Message types: what reached the relay since `arm`, what the driver read of the itinerary
-     * statement's answer, and what it wrote after the reset.
+     * Message types: what reached the relay since `arm`, the statement's description, and what the
+     * driver wrote to the broken socket.
      */
     messages: () => ({
       sent: messageTypes(sent),
-      read: messageTypes(read),
+      described: messageTypes(described),
       late: messageTypes(late),
     }),
     async close() {
-      connects.mockRestore();
+      sockets.restore();
       await network.close();
     },
   };
@@ -264,36 +270,45 @@ describe("itinerary read", () => {
     }
   });
 
-  it("a connection reset before the itinerary's values are sent settles the request, and the next request succeeds", async () => {
-    const network = await relayBreakingBeforeBind(new URL(inject("db").apiUrl));
-    try {
-      const one = await onePool(network.url);
-      const uncaught = recordUncaught();
+  it.each([
+    ["loss first", []],
+    ["read first", ["B", "E", "S"]],
+  ] as const)(
+    "a connection reset before the itinerary's values are sent settles the request, and the next request succeeds (%s)",
+    async (order, late) => {
+      const network = await relayBreakingBeforeBind(new URL(inject("db").apiUrl), order);
       try {
-        const pid = await one.backend();
-        network.arm();
-        expectInternal(
-          await within(one.app.call(one.user, "GET", `/v1/trips/${one.tripId}`), 5_000),
-        );
-        // The fault hit its point: the driver read the statement's description, no Bind (B) ever
-        // left it, and the Bind it had ready went to the socket that was already lost.
-        const { sent, read, late } = network.messages();
-        expect(read).toEqual(["1", "t", "T"]);
-        expect(sent.slice(-3)).toEqual(["P", "D", "H"]);
-        expect(late).toEqual(["B", "E", "S"]);
+        const one = await onePool(network.url, { onQuery: network.onQuery });
+        const uncaught = recordUncaught();
+        try {
+          const pid = await one.backend();
+          network.arm();
+          expectInternal(
+            await within(one.app.call(one.user, "GET", `/v1/trips/${one.tripId}`), 5_000),
+          );
+          // The fault hit its point: the driver read the statement's description and made the Bind
+          // (B), none reached the relay, and the Bind was dropped or went to the lost socket.
+          const messages = network.messages();
+          expect(messages.described).toEqual(["1", "t", "T"]);
+          expect(messages.sent.slice(-3)).toEqual(["P", "D", "H"]);
+          expect(network.events.slice(0, 2)).toEqual(["Bind made", "loss handled"]);
+          expect(messages.late).toEqual(late);
 
-        const next = await within(one.app.itinerary(one.user, one.tripId), 5_000);
-        expect(next).not.toBe("hung");
-        if (next !== "hung") expect(next.stops.map((s) => s.id)).toEqual([one.first]);
-        expect(await one.backend()).not.toBe(pid);
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        expect(uncaught.seen).toEqual([]);
+          const next = await within(one.app.itinerary(one.user, one.tripId), 5_000);
+          expect(next).not.toBe("hung");
+          if (next !== "hung") expect(next.stops.map((s) => s.id)).toEqual([one.first]);
+          expect(await one.backend()).not.toBe(pid);
+          // One replacement connection, at the first attempt.
+          expect(network.opened()).toBe(2);
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          expect(uncaught.seen).toEqual([]);
+        } finally {
+          uncaught.stop();
+          await one.close();
+        }
       } finally {
-        uncaught.stop();
-        await one.close();
+        await network.close();
       }
-    } finally {
-      await network.close();
-    }
-  });
+    },
+  );
 });
