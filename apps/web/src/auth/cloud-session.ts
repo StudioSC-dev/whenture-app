@@ -1,3 +1,4 @@
+import { FIRST_RETRY_DELAY_MS, LOAD_RETRIES, SECOND_RETRY_DELAY_MS } from "../query-client.ts";
 import {
   cookieMarker,
   type SentRequest,
@@ -21,7 +22,7 @@ export type Opening = "opening" | "unreachable" | "ready";
 export interface CloudSession {
   opening(): Opening;
   subscribe(listener: () => void): () => void;
-  /** Asks who is signed in, for the first screen: `ready`, or `unreachable` without an answer. */
+  /** Asks who is signed in, for the first screen: `ready`, or `unreachable` when no try answered. */
   open(): Promise<void>;
   /**
    * Asks again, for example back at the front or when the trips screen opens. Only the newest
@@ -60,20 +61,34 @@ async function withinLimit<T>(ask: (signal: AbortSignal) => Promise<T>): Promise
   }
 }
 
-async function whoIsSignedIn(fetch: CloudSessionDeps["fetch"]): Promise<Answer> {
-  const answer = await withinLimit<Answer>(async (signal) => {
+/**
+ * One try at asking who is signed in. Null when it got no answer at all: none within the limit, a
+ * network error, or a 5xx from a server that may still be waking up. Those are worth asking again
+ * for; anything else is final, `unknown` included.
+ */
+async function whoIsSignedIn(fetch: CloudSessionDeps["fetch"]): Promise<Answer | null> {
+  return await withinLimit<Answer | null>(async (signal) => {
     const headers = { Accept: "application/json" };
     const res = await fetch("/v1/me", { headers, cache: "no-store", signal });
     if (res.status === 401) return { kind: "signed-out" };
+    if (res.status >= 500 && res.status <= 599) return null;
     if (res.status !== 200) return { kind: "unknown" };
-    const body = (await res.json()) as { userId?: unknown } | null;
+    // A connection lost while the body arrives is no answer; a body that is not JSON is one.
+    const text = await res.text();
+    let body: { userId?: unknown } | null;
+    try {
+      body = JSON.parse(text) as { userId?: unknown } | null;
+    } catch {
+      return { kind: "unknown" };
+    }
     const userId = body?.userId;
     return typeof userId === "string" && UUID.test(userId)
       ? { kind: "signed-in", userId }
       : { kind: "unknown" };
   });
-  return answer ?? { kind: "unknown" };
 }
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export function createCloudSession(deps: CloudSessionDeps): CloudSession {
   const { tokens, answers, fetch } = deps;
@@ -86,14 +101,25 @@ export function createCloudSession(deps: CloudSessionDeps): CloudSession {
     for (const listener of listeners) listener();
   };
 
-  /** Waits for the answer to `sent` and applies it, if it still counts. */
+  /**
+   * Waits for the answer to `sent` and applies it, if it still counts. Like a load, a try with no
+   * answer is made again, up to `LOAD_RETRIES` more times, while this is still the newest question.
+   * Every try counts as sent at `sent`, so an answer to one never beats anything sent after it.
+   */
   async function settle(sent: SentRequest): Promise<Answer> {
-    const answer = await whoIsSignedIn(fetch);
+    let answer = await whoIsSignedIn(fetch);
+    for (let retry = 0; answer === null && retry < LOAD_RETRIES; retry++) {
+      if (sent.at !== newest) break;
+      await pause(retry === 0 ? FIRST_RETRY_DELAY_MS : SECOND_RETRY_DELAY_MS);
+      if (sent.at !== newest) break;
+      answer = await whoIsSignedIn(fetch);
+    }
     if (sent.at !== newest) {
       const changesNothing =
-        answer.kind === "signed-in" && cookieMarker(answer.userId) === tokens.get();
-      return changesNothing ? answer : await newestAnswer;
+        answer?.kind === "signed-in" && cookieMarker(answer.userId) === tokens.get();
+      return changesNothing && answer ? answer : await newestAnswer;
     }
+    if (answer === null) return { kind: "unknown" };
     if (answer.kind === "signed-in") {
       if (!answers.confirm(sent)) return { kind: "unknown" };
       tokens.set(cookieMarker(answer.userId));

@@ -122,9 +122,16 @@ test.describe("the service worker holds the fonts and no API response", () => {
       const path = new URL(response.url()).pathname;
       answers.set(path, { fromWorker: response.fromServiceWorker(), ok: response.ok() });
     });
+    let sessionChecks = 0;
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/v1/me") sessionChecks += 1;
+    });
     await page.reload();
-    // The session check needs the API, so this is as far as the app opens
-    await expect(page.getByRole("heading", { name: "Whenture can't be reached" })).toBeVisible();
+    // The session check needs the API, so this is as far as the app opens, after its three tries
+    await expect(page.getByRole("heading", { name: "Whenture can't be reached" })).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(sessionChecks).toBe(3);
 
     const faces = [
       { weight: 400, name: "IBMPlexSans-Regular" },
