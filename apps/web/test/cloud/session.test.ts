@@ -13,6 +13,7 @@ import {
 } from "../../src/auth/cookie-session.ts";
 import { takeSignInError } from "../../src/auth/sign-in-error.ts";
 import { createTokenStore } from "../../src/auth/token-store.ts";
+import { FIRST_RETRY_DELAY_MS, SECOND_RETRY_DELAY_MS } from "../../src/query-client.ts";
 import { wireSession } from "../../src/session.ts";
 
 /*
@@ -41,6 +42,9 @@ async function tripsCheck() {
 const me = (userId: string) => Response.json({ userId });
 const status = (code: number) => new Response(null, { status: code });
 
+/** Long enough for all three tries of a session check, each one out of time. */
+const ALL_TRIES_MS = 3 * ANSWER_LIMIT_MS + FIRST_RETRY_DELAY_MS + SECOND_RETRY_DELAY_MS;
+
 interface Asked {
   path: string;
   headers: Headers;
@@ -52,9 +56,13 @@ function setup() {
   const tokens = createTokenStore();
   const answers = createSessionAnswers();
   const asked: Asked[] = [];
+  /** Answers every request as it is sent, when set. */
+  let every: ((request: Asked) => void) | null = null;
   const ask = (path: string, headers: Headers) =>
     new Promise<Response>((answer, fail) => {
-      asked.push({ path, headers, answer, fail });
+      const request = { path, headers, answer, fail };
+      asked.push(request);
+      every?.(request);
     });
   const session = createCloudSession({
     tokens,
@@ -97,6 +105,9 @@ function setup() {
     screen,
     last,
     cache,
+    answerEvery(give: ((request: Asked) => void) | null) {
+      every = give;
+    },
     wire() {
       wireSession(tokens, queryClient, { invalidate: reload });
       tokens.subscribe(told);
@@ -119,6 +130,18 @@ function setup() {
 }
 
 type Setup = ReturnType<typeof setup>;
+
+/** Runs `act` with every request answered by `give` as it is sent, until every try is over. */
+async function everyTry<T>(s: Setup, give: (request: Asked) => void, act: () => Promise<T>) {
+  s.answerEvery(give);
+  try {
+    const done = act();
+    await vi.advanceTimersByTimeAsync(ALL_TRIES_MS);
+    return await done;
+  } finally {
+    s.answerEvery(null);
+  }
+}
 
 /** What "nothing changed" means: cache, route, generation and subscribers. */
 async function unchanged(s: Setup, act: () => Promise<unknown>) {
@@ -200,6 +223,8 @@ describe("only a real answer changes the screen: who is signed in", () => {
 });
 
 describe("only a real answer changes the screen: late answers", () => {
+  afterEach(() => void vi.useRealTimers());
+
   /** A request of the app, on its way. */
   async function call(s: Setup) {
     const before = s.asked.length;
@@ -262,7 +287,16 @@ describe("only a real answer changes the screen: late answers", () => {
     const s = setup();
     await s.openAs(ONE);
     const late = await call(s);
-    await s.checked(status(500));
+    vi.useFakeTimers();
+    expect(
+      await everyTry(
+        s,
+        (a) => a.answer(status(500)),
+        () => s.session.check(),
+      ),
+    ).toEqual({
+      kind: "unknown",
+    });
     await late(status(401));
     expect(s.tokens.get()).toBeNull();
   });
@@ -288,9 +322,9 @@ describe("only a real answer changes the screen: late answers", () => {
     const s = setup();
     await s.openAs(ONE);
     const ask = () => fetchMe(cookieMarker(ONE), new AbortController().signal, s.session);
+    vi.useFakeTimers();
     await unchanged(s, async () => {
-      const failed = ask();
-      s.last().answer(status(500));
+      const failed = everyTry(s, (a) => a.answer(status(500)), ask);
       expect(await failed).toEqual({ kind: "error" });
     });
     const refused = ask();
@@ -305,8 +339,13 @@ describe("only a real answer changes the screen: late answers", () => {
     await s.openAs(ONE);
     const trips = fetchMe(cookieMarker(ONE), new AbortController().signal, s.session);
     const asked = s.last();
+    vi.useFakeTimers();
     await unchanged(s, async () => {
-      await s.checked(status(500));
+      await everyTry(
+        s,
+        (a) => a.answer(status(500)),
+        () => s.session.check(),
+      );
       asked.answer(me(ONE));
       expect(await trips).toEqual({ kind: "ok", userId: ONE });
     });
@@ -338,19 +377,23 @@ describe("only a real answer changes the screen: late answers", () => {
   });
 });
 
-/** Every answer that is not one, as the server or the network would give it. */
-const NOT_AN_ANSWER: [string, (asked: Asked) => void][] = [
-  ["a 500", (a) => a.answer(status(500))],
-  ["a network error", (a) => a.fail(new TypeError("Failed to fetch"))],
-  ["a 403", (a) => a.answer(status(403))],
-  ["a 204", (a) => a.answer(status(204))],
-  ["a 404", (a) => a.answer(status(404))],
-  ["a body that is not JSON", (a) => a.answer(new Response("<!doctype html>"))],
-  ["a body of null", (a) => a.answer(Response.json(null))],
-  ["a body with no user", (a) => a.answer(Response.json({}))],
-  ["a user id that is no id", (a) => a.answer(Response.json({ userId: "somebody" }))],
-  ["no answer in time", () => {}],
-  ["a body that stalls", (a) => a.answer(new Response(new ReadableStream()))],
+/**
+ * Every answer that is not one, as the server or the network would give it, and how many tries
+ * each gets: three when there was no answer at all (none in time, a network error, a 5xx), one
+ * otherwise.
+ */
+const NOT_AN_ANSWER: [string, (asked: Asked) => void, number][] = [
+  ["a 500", (a) => a.answer(status(500)), 3],
+  ["a network error", (a) => a.fail(new TypeError("Failed to fetch")), 3],
+  ["a 403", (a) => a.answer(status(403)), 1],
+  ["a 204", (a) => a.answer(status(204)), 1],
+  ["a 404", (a) => a.answer(status(404)), 1],
+  ["a body that is not JSON", (a) => a.answer(new Response("<!doctype html>")), 1],
+  ["a body of null", (a) => a.answer(Response.json(null)), 1],
+  ["a body with no user", (a) => a.answer(Response.json({})), 1],
+  ["a user id that is no id", (a) => a.answer(Response.json({ userId: "somebody" })), 1],
+  ["no answer in time", () => {}, 3],
+  ["a body that stalls", (a) => a.answer(new Response(new ReadableStream())), 3],
 ];
 
 describe("only a real answer changes the screen: no answer", () => {
@@ -359,13 +402,14 @@ describe("only a real answer changes the screen: no answer", () => {
 
   test.each(NOT_AN_ANSWER)(
     "%s on opening shows that Whenture can't be reached, until Try again works",
-    async (_name, give) => {
+    async (_name, give, tries) => {
       const s = setup();
-      const opened = s.session.open();
-      expect(s.screen()).toContain("Opening Whenture");
-      give(s.last());
-      await vi.advanceTimersByTimeAsync(ANSWER_LIMIT_MS);
-      await opened;
+      await everyTry(s, give, () => {
+        const opened = s.session.open();
+        expect(s.screen()).toContain("Opening Whenture");
+        return opened;
+      });
+      expect(s.asked).toHaveLength(tries);
       const shown = s.screen();
       expect(shown).toContain("Whenture can&#x27;t be reached");
       expect(shown).toContain("Try again");
@@ -382,15 +426,13 @@ describe("only a real answer changes the screen: no answer", () => {
     },
   );
 
-  test.each(NOT_AN_ANSWER)("%s back at the front changes nothing", async (_name, give) => {
+  test.each(NOT_AN_ANSWER)("%s back at the front changes nothing", async (_name, give, tries) => {
     const s = setup();
     await s.openAs(ONE);
     await unchanged(s, async () => {
-      const check = s.session.check();
-      give(s.last());
-      await vi.advanceTimersByTimeAsync(ANSWER_LIMIT_MS);
-      expect(await check).toEqual({ kind: "unknown" });
+      expect(await everyTry(s, give, () => s.session.check())).toEqual({ kind: "unknown" });
     });
+    expect(s.asked).toHaveLength(1 + tries);
     expect(s.session.opening()).toBe("ready");
   });
 
@@ -412,6 +454,208 @@ describe("only a real answer changes the screen: no answer", () => {
     await opened;
     expect(s.session.opening()).toBe("ready");
     expect(s.tokens.get()).toBeNull();
+  });
+});
+
+/** Each way a try can get no answer at all, given as the request is sent. */
+const NO_ANSWER: [string, (asked: Asked) => void][] = [
+  ["a network error", (a) => a.fail(new TypeError("Failed to fetch"))],
+  ...[500, 502, 503, 504, 599].map((code): [string, (asked: Asked) => void] => [
+    `a ${code}`,
+    (a) => a.answer(status(code)),
+  ]),
+];
+
+/** Gives `give` to the first `fails` requests, and `then` to the rest. */
+function failing(fails: number, give: (asked: Asked) => void, then: () => Response) {
+  let seen = 0;
+  return (request: Asked) => {
+    seen += 1;
+    if (seen <= fails) give(request);
+    else request.answer(then());
+  };
+}
+
+describe("the session check tries again like a load", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  const meRequests = (s: Setup) => s.asked.filter((request) => request.path === "/v1/me").length;
+
+  test("two tries with no answer, then signed in: three requests, Opening Whenture meanwhile", async () => {
+    const s = setup();
+    const opened = s.session.open();
+    expect(s.asked).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(ANSWER_LIMIT_MS);
+    expect(s.screen()).toContain("Opening Whenture");
+    // The second try waits about 1 s after the first, the third about 3 s after the second.
+    await vi.advanceTimersByTimeAsync(FIRST_RETRY_DELAY_MS - 1);
+    expect(s.asked).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(s.asked).toHaveLength(2);
+    expect(s.screen()).toContain("Opening Whenture");
+    await vi.advanceTimersByTimeAsync(ANSWER_LIMIT_MS + SECOND_RETRY_DELAY_MS - 1);
+    expect(s.asked).toHaveLength(2);
+    expect(s.screen()).toContain("Opening Whenture");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(s.asked).toHaveLength(3);
+    expect(s.screen()).toContain("Opening Whenture");
+    s.last().answer(me(ONE));
+    await opened;
+    expect(s.screen()).toBe("the app&#x27;s screens");
+    expect(s.tokens.get()).toBe(cookieMarker(ONE));
+    expect(s.asked.map((request) => request.path)).toEqual(["/v1/me", "/v1/me", "/v1/me"]);
+  });
+
+  test("three tries with no answer show that Whenture can't be reached, after the third", async () => {
+    const s = setup();
+    const opened = s.session.open();
+    await vi.advanceTimersByTimeAsync(
+      2 * ANSWER_LIMIT_MS + FIRST_RETRY_DELAY_MS + SECOND_RETRY_DELAY_MS,
+    );
+    expect(s.asked).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(ANSWER_LIMIT_MS - 1);
+    expect(s.session.opening()).toBe("opening");
+    await vi.advanceTimersByTimeAsync(1);
+    await opened;
+    expect(s.session.opening()).toBe("unreachable");
+    expect(s.screen()).toContain("Whenture can&#x27;t be reached");
+    await vi.advanceTimersByTimeAsync(ALL_TRIES_MS);
+    expect(s.asked).toHaveLength(3);
+    expect(s.tokens.get()).toBeNull();
+  });
+
+  test.each(NO_ANSWER)("%s is tried again the same way", async (_name, give) => {
+    const s = setup();
+    s.answerEvery(failing(2, give, () => me(ONE)));
+    const opened = s.session.open();
+    await vi.advanceTimersByTimeAsync(FIRST_RETRY_DELAY_MS - 1);
+    expect(s.asked).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(s.asked).toHaveLength(2);
+    expect(s.session.opening()).toBe("opening");
+    await vi.advanceTimersByTimeAsync(SECOND_RETRY_DELAY_MS - 1);
+    expect(s.asked).toHaveLength(2);
+    expect(s.session.opening()).toBe("opening");
+    await vi.advanceTimersByTimeAsync(1);
+    await opened;
+    expect(s.asked).toHaveLength(3);
+    expect(s.session.opening()).toBe("ready");
+    expect(s.tokens.get()).toBe(cookieMarker(ONE));
+
+    const t = setup();
+    await everyTry(t, give, () => t.session.open());
+    expect(t.asked).toHaveLength(3);
+    expect(t.session.opening()).toBe("unreachable");
+  });
+
+  test("a signed-out answer is final after one request", async () => {
+    const s = setup();
+    s.answerEvery((a) => a.answer(status(401)));
+    await s.session.open();
+    await vi.advanceTimersByTimeAsync(ALL_TRIES_MS);
+    expect(s.asked).toHaveLength(1);
+    expect(s.session.opening()).toBe("ready");
+    expect(s.tokens.get()).toBeNull();
+  });
+
+  test.each(NO_ANSWER)("the trips screen's check behaves the same, with %s", async (_n, give) => {
+    const fetchMe = await tripsCheck();
+    const s = setup();
+    await s.openAs(ONE);
+    const ask = () => fetchMe(cookieMarker(ONE), new AbortController().signal, s.session);
+    await unchanged(s, async () => {
+      expect(
+        await everyTry(
+          s,
+          failing(2, give, () => me(ONE)),
+          ask,
+        ),
+      ).toEqual({
+        kind: "ok",
+        userId: ONE,
+      });
+    });
+    expect(meRequests(s)).toBe(1 + 3);
+    await unchanged(s, async () => {
+      expect(await everyTry(s, give, ask)).toEqual({ kind: "error" });
+    });
+    expect(meRequests(s)).toBe(1 + 3 + 3);
+    await everyTry(s, (a) => a.answer(status(401)), ask);
+    expect(meRequests(s)).toBe(1 + 3 + 3 + 1);
+    expect(s.tokens.get()).toBeNull();
+  });
+
+  test("the trips screen's check with no answer three times fails after the third", async () => {
+    const fetchMe = await tripsCheck();
+    const s = setup();
+    await s.openAs(ONE);
+    let result: unknown = "pending";
+    void fetchMe(cookieMarker(ONE), new AbortController().signal, s.session).then((me) => {
+      result = me;
+    });
+    await vi.advanceTimersByTimeAsync(ALL_TRIES_MS - 1);
+    expect(meRequests(s)).toBe(1 + 3);
+    expect(result).toBe("pending");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(result).toEqual({ kind: "error" });
+  });
+
+  test("an older question overtaken before it asks again gives the newer one's answer, and asks no more", async () => {
+    const s = setup();
+    await s.openAs(ONE);
+    const older = s.session.check();
+    s.last().answer(status(503));
+    await vi.advanceTimersByTimeAsync(0);
+    const newer = s.session.check();
+    s.last().answer(me(TWO));
+    expect(await newer).toEqual({ kind: "signed-in", userId: TWO });
+    await vi.advanceTimersByTimeAsync(ALL_TRIES_MS);
+    expect(await older).toEqual({ kind: "signed-in", userId: TWO });
+    expect(s.asked).toHaveLength(3);
+    expect(s.tokens.get()).toBe(cookieMarker(TWO));
+  });
+
+  test.each([
+    ["signed in as before", () => me(ONE)],
+    ["a 401", () => status(401)],
+    ["a 500", () => status(500)],
+  ] as [string, () => Response][])(
+    "an older question's retry still on its way when a newer one answers: %s changes nothing",
+    async (_name, late) => {
+      const s = setup();
+      await s.openAs(ONE);
+      const older = s.session.check();
+      s.last().answer(status(503));
+      await vi.advanceTimersByTimeAsync(FIRST_RETRY_DELAY_MS);
+      expect(s.asked).toHaveLength(3);
+      const retry = s.last();
+      await s.checked(me(TWO));
+      expect(s.tokens.get()).toBe(cookieMarker(TWO));
+      await unchanged(s, async () => {
+        retry.answer(late());
+        expect(await older).toEqual({ kind: "signed-in", userId: TWO });
+        await vi.advanceTimersByTimeAsync(ALL_TRIES_MS);
+      });
+      expect(s.asked).toHaveLength(4);
+    },
+  );
+
+  test("the opening question, overtaken while it waits, opens with the newer one's answer", async () => {
+    const s = setup();
+    const opened = s.session.open();
+    await vi.advanceTimersByTimeAsync(ANSWER_LIMIT_MS);
+    expect(s.session.opening()).toBe("opening");
+    const newer = s.session.check();
+    s.last().answer(me(ONE));
+    await newer;
+    // It sees that it was overtaken when its wait is over, and asks no more.
+    await vi.advanceTimersByTimeAsync(FIRST_RETRY_DELAY_MS);
+    await opened;
+    expect(s.session.opening()).toBe("ready");
+    expect(s.tokens.get()).toBe(cookieMarker(ONE));
+    await vi.advanceTimersByTimeAsync(ALL_TRIES_MS);
+    expect(s.asked).toHaveLength(2);
   });
 });
 

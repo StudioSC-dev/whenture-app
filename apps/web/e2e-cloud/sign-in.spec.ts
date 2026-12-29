@@ -361,9 +361,17 @@ test.describe("only a real answer changes the screen", () => {
   test("with the API out of reach the app says so and opens once it answers", async ({ page }) => {
     await openInstalled(page, "/");
     await signInAs(page, traveler(0));
-    await page.route("**/v1/me", (route) => route.abort("connectionrefused"));
+    let sent = 0;
+    await page.route("**/v1/me", (route) => {
+      sent += 1;
+      return route.abort("connectionrefused");
+    });
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Whenture can't be reached" })).toBeVisible();
+    // Asked three times, about 1 s and then 3 s apart, before it says so.
+    await expect(page.getByRole("heading", { name: "Whenture can't be reached" })).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(sent).toBe(3);
     await expect(signInButton(page)).toHaveCount(0);
     await page.unroute("**/v1/me");
     const tryAgain = page.getByRole("button", { name: "Try again" });
