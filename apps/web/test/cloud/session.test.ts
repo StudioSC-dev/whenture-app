@@ -559,6 +559,44 @@ describe("the session check tries again like a load", () => {
     expect(s.tokens.get()).toBeNull();
   });
 
+  test("a 503 then a 401: signed out after two requests, and no third", async () => {
+    const s = setup();
+    await everyTry(
+      s,
+      failing(
+        1,
+        (a) => a.answer(status(503)),
+        () => status(401),
+      ),
+      () => s.session.open(),
+    );
+    await vi.advanceTimersByTimeAsync(ALL_TRIES_MS);
+    expect(s.asked).toHaveLength(2);
+    expect(s.session.opening()).toBe("ready");
+    expect(s.tokens.get()).toBeNull();
+  });
+
+  test("the trips screen's check: a 503 then a 401 signs out after two requests", async () => {
+    const fetchMe = await tripsCheck();
+    const s = setup();
+    await s.openAs(ONE);
+    const ask = () => fetchMe(cookieMarker(ONE), new AbortController().signal, s.session);
+    expect(
+      await everyTry(
+        s,
+        failing(
+          1,
+          (a) => a.answer(status(503)),
+          () => status(401),
+        ),
+        ask,
+      ),
+    ).toEqual({ kind: "error" });
+    await vi.advanceTimersByTimeAsync(ALL_TRIES_MS);
+    expect(meRequests(s)).toBe(1 + 2);
+    expect(s.tokens.get()).toBeNull();
+  });
+
   test.each(NO_ANSWER)("the trips screen's check behaves the same, with %s", async (_n, give) => {
     const fetchMe = await tripsCheck();
     const s = setup();
