@@ -25,6 +25,7 @@ import {
   FIXTURE_TRIPS,
   PG_DUMP,
   PG_RESTORE,
+  plantFlightRows,
   REPO_ROOT,
   type SourceDb,
   startSourceDb,
@@ -226,6 +227,37 @@ describe("restore is tested", () => {
     expect(again.stdout).not.toContain("READY FOR CUTOVER");
     expect(again.stderr).toMatch(/restore stopped at check-target/);
     expect(again.stderr).not.toContain("restore-target-pw");
+  });
+
+  it("a backup without flight_lookup rows restores, with the table empty and call times kept", async () => {
+    await plantFlightRows(source.ownerUrl);
+    const own = await s3.newBucket();
+    const ownStore = new S3BlobStore(own);
+    try {
+      await runBackup(
+        parseBackupConfig(
+          commandEnv(own, { BACKUP_DATABASE_URL: source.backupUrl, PG_DUMP_BIN: PG_DUMP }),
+        ),
+        { store: ownStore },
+      );
+    } finally {
+      ownStore.destroy();
+    }
+    const target = await freshTarget();
+    const run = await runCli(
+      commandEnv(own, { RESTORE_OWNER_DATABASE_URL: target, PG_RESTORE_BIN: PG_RESTORE }),
+    );
+    expect(run.code, run.stderr).toBe(0);
+    expect(run.stdout).toContain("READY FOR CUTOVER");
+
+    await withSql(target, async (sql) => {
+      const [lookups] = await sql<
+        { n: number }[]
+      >`SELECT count(*)::int AS n FROM app.flight_lookup`;
+      expect(lookups?.n).toBe(0);
+      const calls = await sql<{ at: Date }[]>`SELECT called_at AS at FROM app.flight_source_call`;
+      expect(calls.map((c) => c.at.toISOString())).toEqual(["2027-02-10T01:02:03.000Z"]);
+    });
   });
 
   it("a tampered dump fails the sha256 check before pg_restore runs", async () => {

@@ -21,6 +21,12 @@ import { childEnv, pgEnv, runProgram } from "./pg.ts";
 /** The schemas a backup covers: the app, the price data, and the migration journal. */
 export const DUMP_SCHEMAS = ["app", "prices", "drizzle"] as const;
 
+/**
+ * Tables the dump keeps the definition of but no rows. The flight source's terms allow no store of
+ * its data past 7 days, and a backup is kept longer.
+ */
+const ROWS_LEFT_OUT = ["app.flight_lookup"] as const;
+
 export const DEFAULT_KEEP_DAYS = 30;
 /** A dump below this many bytes is treated as a failure. A dump of the migrated schemas is well above it, so a smaller file means pg_dump produced almost nothing. */
 export const DEFAULT_MIN_BYTES = 16384;
@@ -105,7 +111,12 @@ async function dumpToBytes(config: BackupConfig): Promise<Uint8Array> {
     try {
       result = await runProgram(
         config.pgDumpBin,
-        ["--format=custom", ...DUMP_SCHEMAS.map((s) => `--schema=${s}`), "--no-password"],
+        [
+          "--format=custom",
+          ...DUMP_SCHEMAS.map((s) => `--schema=${s}`),
+          ...ROWS_LEFT_OUT.map((t) => `--exclude-table-data=${t}`),
+          "--no-password",
+        ],
         { env: childEnv(pgEnv(config.databaseUrl)), stdoutFd: fd },
       );
     } catch {
