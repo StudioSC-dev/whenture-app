@@ -160,8 +160,9 @@ work, not of a release.
 
 Before the provider is turned on, the backup must leave out the rows of `flight_lookup`: a backup is
 kept for longer than 7 days, and the source's terms allow no store of its data past 7 days outside
-the traveler's own booking. The caps, what is kept and why: the flight lookups record in
-`docs/adr/`.
+the traveler's own booking. That precondition is met by STU-958: the dump keeps the table and leaves
+out its rows (see [backup-restore.md](backup-restore.md)). The caps, what is kept and why: the
+flight lookups record in `docs/adr/`.
 
 ### The file bucket
 

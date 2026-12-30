@@ -8,6 +8,8 @@ The code is in `packages/backup`. The S3 storage adapter is in `packages/adapter
 
 A custom-format `pg_dump` of the `app`, `prices` and `drizzle` schemas, taken by a dedicated read-only login (a member of the `whenture_backup` role, created by `packages/db/sql/roles.sql`). The `drizzle` schema holds the migration journal, which a restore needs so the matching release's migrations apply only what is missing. Nothing else is dumped, and the login cannot read any other schema.
 
+The rows of `app.flight_lookup` are left out of the dump. They hold what the flight source answered, its terms allow no store of that data past 7 days, and a backup is kept for longer. The table's definition is dumped, so a restore has the table, empty. `app.flight_source_call` holds only the times of calls and is dumped in full, so the call caps carry over to a restored database. The details a traveler saved into a booking are in the booking and are backed up with it.
+
 Each run writes two objects to the backup bucket:
 
 - `backups/whenture-<UTC timestamp>.dump`, the dump, with the timestamp as `YYYYMMDDTHHMMSSZ`.

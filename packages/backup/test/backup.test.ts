@@ -26,6 +26,7 @@ import {
   keysUnder,
   PG_DUMP,
   PG_RESTORE,
+  plantFlightRows,
   REPO_ROOT,
   type SourceDb,
   seedBackup,
@@ -95,6 +96,80 @@ async function verifiedKeys(store: S3BlobStore): Promise<string[]> {
   return out;
 }
 
+/** What `pg_restore --list` shows is in a custom-format archive. */
+function archiveListing(dump: Uint8Array): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(PG_RESTORE, ["--list"], { stdio: ["pipe", "pipe", "inherit"] });
+    let text = "";
+    child.stdout.on("data", (c: Buffer) => {
+      text += c.toString();
+    });
+    child.on("error", reject);
+    child.on("close", (code) => (code === 0 ? resolve(text) : reject(new Error(`list ${code}`))));
+    child.stdin.end(dump);
+  });
+}
+
+/** The `schema.table` names a listing has an entry of one kind for, sorted. */
+function listed(listing: string, kind: "TABLE" | "TABLE DATA"): string[] {
+  const entry = new RegExp(`^\\d+; \\d+ \\d+ ${kind} (?!DATA |ATTACH )(\\S+) (\\S+) `, "gm");
+  return [...listing.matchAll(entry)].map((m) => `${m[1]}.${m[2]}`).sort();
+}
+
+/** Every table of the dumped schemas that holds rows of its own, sorted. */
+async function tablesWithRows(url: string): Promise<string[]> {
+  const sql = postgres(url, { max: 1 });
+  try {
+    const rows = await sql<{ t: string }[]>`
+      SELECT n.nspname || '.' || c.relname AS t FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relkind = 'r' AND n.nspname = ANY(${[...DUMP_SCHEMAS]})`;
+    return rows.map((r) => r.t).sort();
+  } finally {
+    await sql.end();
+  }
+}
+
+/** Backs the source up and returns the archive's listing. */
+async function backUpAndList(): Promise<string> {
+  const { store, bucket } = await freshStore();
+  try {
+    const out = await runBackup(configFor(bucket), { store, now: () => NOW });
+    expect(
+      (await verifyBackup(store, { ...out, manifestKey: manifestKeyFor(out.dumpKey) })).ok,
+    ).toBe(true);
+    return await archiveListing((await store.get(out.dumpKey)) ?? new Uint8Array());
+  } finally {
+    store.destroy();
+  }
+}
+
+/** The definition of `flight_lookup` is there, and of all tables only its rows are not. */
+async function expectOnlyFlightLookupRowsLeftOut(listing: string): Promise<void> {
+  const all = await tablesWithRows(source.ownerUrl);
+  expect(all).toContain("app.flight_lookup");
+  expect(all).toContain("app.flight_source_call");
+  expect(listed(listing, "TABLE")).toContain("app.flight_lookup");
+  expect(listed(listing, "TABLE DATA")).toEqual(all.filter((t) => t !== "app.flight_lookup"));
+}
+
+describe("backup leaves out flight lookup rows", () => {
+  it("an empty flight_lookup backs up as before", async () => {
+    const sql = postgres(source.ownerUrl, { max: 1 });
+    try {
+      await sql`DELETE FROM app.flight_lookup`;
+    } finally {
+      await sql.end();
+    }
+    await expectOnlyFlightLookupRowsLeftOut(await backUpAndList());
+  });
+
+  it("leaves out flight_lookup rows but keeps its table and every other table's rows", async () => {
+    await plantFlightRows(source.ownerUrl);
+    await expectOnlyFlightLookupRowsLeftOut(await backUpAndList());
+  });
+});
+
 describe("backup writes and prunes", () => {
   it("the command exits 0 and writes one dump and one manifest with a matching sha256", async () => {
     const { store, bucket } = await freshStore();
@@ -133,16 +208,7 @@ describe("backup writes and prunes", () => {
     const dump = (await store.get(out.dumpKey)) ?? new Uint8Array();
     expect(new TextDecoder().decode(dump.subarray(0, 5))).toBe("PGDMP");
     // pg_restore --list reads a custom-format archive and shows what is in it
-    const listing = await new Promise<string>((resolve, reject) => {
-      const child = spawn(PG_RESTORE, ["--list"], { stdio: ["pipe", "pipe", "inherit"] });
-      let text = "";
-      child.stdout.on("data", (c: Buffer) => {
-        text += c.toString();
-      });
-      child.on("error", reject);
-      child.on("close", (code) => (code === 0 ? resolve(text) : reject(new Error(`list ${code}`))));
-      child.stdin.end(dump);
-    });
+    const listing = await archiveListing(dump);
     expect(listing).toContain("TABLE app trip");
     expect(listing).toContain("TABLE prices destination");
     expect(listing).toContain("__drizzle_migrations");

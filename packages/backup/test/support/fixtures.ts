@@ -58,6 +58,18 @@ export async function startSourceDb(): Promise<SourceDb> {
   }
 }
 
+/** One `app.flight_lookup` row (the fixture traveler's) and one `app.flight_source_call` row. */
+export async function plantFlightRows(ownerUrl: string): Promise<void> {
+  const sql = postgres(ownerUrl, { max: 1, onnotice: () => {} });
+  try {
+    await sql`INSERT INTO app.flight_lookup (user_id, flight_number, flight_date)
+              VALUES (${FIXTURE_USER}, 'ZZ428', '2027-02-17')`;
+    await sql`INSERT INTO app.flight_source_call (called_at) VALUES ('2027-02-10T01:02:03Z')`;
+  } finally {
+    await sql.end();
+  }
+}
+
 /** A TCP relay to `target` that counts the connections opened through it. */
 export async function countingRelay(target: URL) {
   let opened = 0;
