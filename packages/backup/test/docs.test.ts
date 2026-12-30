@@ -7,6 +7,10 @@ const doc = await readFile(
   "utf8",
 );
 const lower = doc.toLowerCase();
+const build = await readFile(
+  fileURLToPath(new URL("../../../docs/deploy/cloud-build.md", import.meta.url)),
+  "utf8",
+);
 
 describe("no vendor in business code: backup and restore doc", () => {
   it("lists the provider-neutral inputs E1b supplies", () => {
@@ -47,6 +51,23 @@ describe("no vendor in business code: backup and restore doc", () => {
     ].map((step) => doc.indexOf(step));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("the backup doc says flight lookup rows are left out and why", () => {
+    /** The one paragraph of a doc that says `marker`, on one line. */
+    const paragraph = (text: string, marker: string) => {
+      const found = text
+        .split(/\n\s*\n/)
+        .map((p) => p.replace(/\s+/g, " "))
+        .filter((p) => p.includes(marker));
+      expect(found, marker).toHaveLength(1);
+      return found[0] ?? "";
+    };
+    const leftOut = paragraph(doc, "rows of `app.flight_lookup`");
+    expect(leftOut).toContain("rows of `app.flight_lookup` are left out");
+    expect(leftOut).toMatch(/no store of that data past 7 days, and a backup is kept for longer/);
+    const precondition = paragraph(build, "the backup must leave out the rows of `flight_lookup`");
+    expect(precondition).toContain("precondition is met by STU-958");
   });
 
   it("names no provider as required", () => {

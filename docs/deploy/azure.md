@@ -573,7 +573,7 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    )
    ```
 
-   No `FEATURE_*` is set (an empty one stops the API). `FLIGHTS_PROVIDER` stays `none` until STU-958 lands.
+   No `FEATURE_*` is set (an empty one stops the API). `FLIGHTS_PROVIDER` starts as `none`; [Turn on flight lookups](#turn-on-flight-lookups) switches it on once the app is online.
 
 4. Add the liveness and readiness probes on `GET /healthz`. The command line has no flags for probes, so patch the container with the probes added (no secret value is in this request):
 
@@ -924,7 +924,7 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
    status=$?; if [ "$status" = 0 ]; then . "$STATE"; fi
    ```
 
-5. Restore that dump into a throwaway local Postgres 18 from the release checkout of part 5, and its checks pass. The block stops if the recorded key is missing or not a dump key, if Postgres is not ready within 60 s, or if the restore fails; then it leaves the container for a look:
+5. Restore that dump into a throwaway local Postgres 18 from the release checkout of part 5, and its checks pass, with no `app.flight_lookup` rows in the restored database. The block stops if the recorded key is missing or not a dump key, if Postgres is not ready within 60 s, if the restore fails or if that table holds rows; then it leaves the container for a look:
 
    ```sh
    (
@@ -951,6 +951,8 @@ Start only when STU-868 is merged and `main` is green. Each part below is one nu
      fi
      grep -q 'READY FOR CUTOVER' "$out" || { rm -f "$out"; echo "STOP: no READY FOR CUTOVER"; exit 1; }
      rm -f "$out"
+     rows=$(docker exec whenture-restore-check psql -U postgres -d restore -v ON_ERROR_STOP=1 -At -c 'SELECT count(*) FROM app.flight_lookup')
+     test "$rows" = 0 || { echo "STOP: app.flight_lookup restored from $BACKUP_KEY does not hold 0 rows; whenture-restore-check is left for a look"; exit 1; }
      docker rm -f whenture-restore-check >/dev/null
      echo "$BACKUP_KEY restored: READY FOR CUTOVER"
    )
@@ -1055,6 +1057,131 @@ Point the app at the previous image tag. The tags are commit SHAs; `gh run list 
      echo "rolled back to FIRST_SHA and forward to SECOND_SHA"
    )
    ```
+
+## Turn on flight lookups
+
+Do this once, with the app online and serving a release in which the backup leaves out the rows of `app.flight_lookup` (STU-958). The source is AeroDataBox on RapidAPI, free Basic plan (400 units a month). The app's own caps stay at their defaults, 10 calls a day soft and 35 a week hard ([cloud-build.md](cloud-build.md#flight-lookups)).
+
+1. Run a backup by hand and check it passes (AC10, step 4; the run ends with the age check). If it fails, stop here and leave the provider off.
+
+2. Read the source's key from the password manager (`AERODATABOX_RAPIDAPI_KEY`):
+
+   ```sh
+   read -rs AERODATABOX_RAPIDAPI_KEY; export AERODATABOX_RAPIDAPI_KEY
+   ```
+
+3. Store the key as a Container Apps secret from a file only you can read, point the app at it, and check the new revision serves all traffic, healthy, with `/healthz` 200. The settings are read back without ever selecting the key's value:
+
+   ```sh
+   (
+     set -euo pipefail
+     umask 077; work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+     test -n "${AERODATABOX_RAPIDAPI_KEY:-}" || { echo "STOP: read the key first"; exit 1; }
+     before=$(serving | cut -f1)
+     test -n "$before" || { echo "STOP: no revision serves all traffic"; exit 1; }
+     image=$(az containerapp show --name whenture-api --resource-group "$RG" --query 'properties.template.containers[0].image' --output tsv)
+     printf 'aerodatabox-key=%s' "$AERODATABOX_RAPIDAPI_KEY" > "$work/aerodatabox-key"
+     az containerapp secret set --name whenture-api --resource-group "$RG" --secrets @"$work/aerodatabox-key" --output none
+     az containerapp update --name whenture-api --resource-group "$RG" \
+       --set-env-vars FLIGHTS_PROVIDER=aerodatabox AERODATABOX_RAPIDAPI_KEY=secretref:aerodatabox-key --output none
+     new=$(az containerapp show --name whenture-api --resource-group "$RG" --query properties.latestRevisionName --output tsv)
+     test -n "$new" && test "$new" != "$before" || { echo "STOP: no new revision"; exit 1; }
+     for _ in $(seq 1 30); do
+       curl -sS -o /dev/null --max-time 90 https://whenture.studiosc.dev/healthz 2>/dev/null || true
+       if [ "$(serving | cut -f1)" = "$new" ]; then break; fi
+       sleep 10
+     done
+     test "$(serving | cut -f1)" = "$new" || { echo "STOP: the new revision does not serve all traffic"; exit 1; }
+     serves "$image"
+     provider=$(az containerapp show --name whenture-api --resource-group "$RG" \
+       --query "properties.template.containers[0].env[?name=='FLIGHTS_PROVIDER'].value | [0]" --output tsv)
+     ref=$(az containerapp show --name whenture-api --resource-group "$RG" \
+       --query "properties.template.containers[0].env[?name=='AERODATABOX_RAPIDAPI_KEY'].secretRef | [0]" --output tsv)
+     test "$provider" = aerodatabox && test "$ref" = aerodatabox-key || { echo "STOP: the settings are not as expected"; exit 1; }
+     echo "FLIGHTS_PROVIDER=$provider, AERODATABOX_RAPIDAPI_KEY is from the secret $ref"
+     echo "flight lookups are on in $new"
+   )
+   unset AERODATABOX_RAPIDAPI_KEY
+   ```
+
+4. Check one real lookup. Read the owner URL (`read -rs OWNER_DATABASE_URL; export OWNER_DATABASE_URL`), and record the database's time immediately before the lookup:
+
+   ```sh
+   (
+     set -euo pipefail
+     start=$(as_db OWNER_DATABASE_URL psql -v ON_ERROR_STOP=1 -At -c 'SELECT clock_timestamp()')
+     test -n "$start" || { echo "STOP: no time read"; exit 1; }
+     record CHECK_START "$start"
+     echo "check_start: $start"
+   )
+   status=$?; if [ "$status" = 0 ]; then . "$STATE"; fi
+   ```
+
+   The owner then uses "Look up flight" in the booking form for one real flight, and the result fills the form. With no other lookups running, count the calls recorded since then. Expect 1 or 2 (the app may retry once):
+
+   ```sh
+   (
+     set -euo pipefail
+     export CHECK_START
+     calls=$(as_db OWNER_DATABASE_URL psql -v ON_ERROR_STOP=1 -At <<'SQL'
+   \getenv check_start CHECK_START
+   SELECT count(*) FROM app.flight_source_call WHERE called_at >= :'check_start';
+   SQL
+     )
+     echo "calls since check_start: $calls"
+     case "$calls" in 1 | 2) ;; *) echo "STOP: expected 1 or 2 calls"; exit 1 ;; esac
+   )
+   ```
+
+   The API's log lines, which take a few minutes to arrive, show 202 for `POST /v1/flight-lookups` and 200 for the last `GET` of `/v1/flight-lookups/{lookupId}`:
+
+   ```sh
+   az monitor log-analytics query --workspace "$WS_ID" --output json --analytics-query '
+     ContainerAppConsoleLogs_CL | where TimeGenerated > ago(1h) and Log_s has "flight-lookups"
+     | project TimeGenerated, Log_s | order by TimeGenerated asc' | jq -r '.[].Log_s'
+   ```
+
+5. Check a backup of a database with lookups in it leaves their rows out. Count them on the live database immediately before the backup, expecting at least 1:
+
+   ```sh
+   as_db OWNER_DATABASE_URL psql -At -c 'SELECT count(*) FROM app.flight_lookup'
+   ```
+
+   Then run a backup by hand (AC10, step 4), which records its dump key as `BACKUP_KEY`, and name that dump as the one to restore:
+
+   ```sh
+   export RESTORE_BACKUP_KEY="$BACKUP_KEY"   # the dump key the manual backup run recorded
+   echo "restoring $RESTORE_BACKUP_KEY"
+   ```
+
+   With `../whenture-release` on the commit that backup ran from, or a newer one, run the local restore of AC10, step 5. It restores that dump into a throwaway Postgres 18, must print `READY FOR CUTOVER`, and runs `SELECT count(*) FROM app.flight_lookup` on the target, which must return 0, before it removes the container. If it holds rows, the block stops; note the dump's key in the report.
+
+If step 3, 4 or 5 fails, turn the provider off again, then report the failed check and the result of this block:
+
+```sh
+(
+  set -euo pipefail
+  before=$(serving | cut -f1)
+  test -n "$before" || { echo "STOP: no revision serves all traffic"; exit 1; }
+  image=$(az containerapp show --name whenture-api --resource-group "$RG" --query 'properties.template.containers[0].image' --output tsv)
+  # The suffix makes a new revision even if the setting was already none.
+  az containerapp update --name whenture-api --resource-group "$RG" --set-env-vars FLIGHTS_PROVIDER=none \
+    --revision-suffix "off-$(date +%s)" --output none
+  new=$(az containerapp show --name whenture-api --resource-group "$RG" --query properties.latestRevisionName --output tsv)
+  test -n "$new" && test "$new" != "$before" || { echo "STOP: no new revision"; exit 1; }
+  for _ in $(seq 1 30); do
+    curl -sS -o /dev/null --max-time 90 https://whenture.studiosc.dev/healthz 2>/dev/null || true
+    if [ "$(serving | cut -f1)" = "$new" ]; then break; fi
+    sleep 10
+  done
+  test "$(serving | cut -f1)" = "$new" || { echo "STOP: the new revision does not serve all traffic"; exit 1; }
+  serves "$image"
+  provider=$(az containerapp revision show --name whenture-api --resource-group "$RG" --revision "$(serving | cut -f1)" \
+    --query "properties.template.containers[0].env[?name=='FLIGHTS_PROVIDER'].value | [0]" --output tsv)
+  test "$provider" = none || { echo "STOP: the serving revision does not have FLIGHTS_PROVIDER=none"; exit 1; }
+  echo "flight lookups are off (serving was $before, is now $new)"
+)
+```
 
 ## Rotate a secret
 
